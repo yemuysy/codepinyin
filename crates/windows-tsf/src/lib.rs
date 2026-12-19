@@ -2,14 +2,17 @@
 //! 已有 TSF 宿主按需发起的文本编辑。不激活服务，不捕获输入。
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use std::rc::{Rc, Weak};
+use std::{
+    cell::Cell,
+    rc::{Rc, Weak},
+};
 
 #[cfg(any(windows, test))]
 mod edit;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
-pub use native::Adapter;
+pub use native::{Adapter, InputPermit};
 #[cfg(test)]
 mod tests;
 
@@ -29,16 +32,27 @@ pub enum Field {
 /// edits or caret movement. Never reuse a grant after focus returns.
 /// 每次明确请求只授权一次，失焦、字段变化、外部编辑或移动插入点时丢弃。
 #[must_use]
-pub struct FocusLease(Rc<()>);
+pub struct FocusLease(Rc<Grant>);
+
+#[derive(Debug)]
+struct Grant {
+    current: Cell<bool>,
+    #[cfg(any(windows, test))]
+    claimed: Cell<bool>,
+}
 
 /// The adapter cannot keep a focus grant alive. 适配器无法自行续期。
 #[derive(Clone, Debug)]
-pub struct FocusToken(Weak<()>);
+pub struct FocusToken(Weak<Grant>);
 
 impl FocusLease {
     pub fn request(field: Field) -> Result<Self, Error> {
         match field {
-            Field::PlainText => Ok(Self(Rc::new(()))),
+            Field::PlainText => Ok(Self(Rc::new(Grant {
+                current: Cell::new(true),
+                #[cfg(any(windows, test))]
+                claimed: Cell::new(false),
+            }))),
             _ => Err(Error::Denied),
         }
     }
@@ -50,7 +64,23 @@ impl FocusLease {
 
 impl FocusToken {
     pub fn is_current(&self) -> bool {
-        self.0.strong_count() != 0
+        self.0.upgrade().is_some_and(|grant| grant.current.get())
+    }
+
+    #[cfg(any(windows, test))]
+    fn claim(&self) -> Result<(), Error> {
+        let grant = self.0.upgrade().ok_or(Error::StaleFocus)?;
+        if !grant.current.get() || grant.claimed.replace(true) {
+            return Err(Error::StaleFocus);
+        }
+        Ok(())
+    }
+
+    #[cfg(any(windows, test))]
+    fn revoke(&self) {
+        if let Some(grant) = self.0.upgrade() {
+            grant.current.set(false);
+        }
     }
 }
 

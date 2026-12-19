@@ -17,6 +17,9 @@ use windows_core::{
     implement, Error as ComError, IUnknown, Interface, Ref, Result as ComResult, HRESULT,
 };
 
+mod focus;
+mod scope;
+
 fn host_error(err: ComError) -> Error {
     Error::Host(err.code().0)
 }
@@ -24,9 +27,21 @@ fn host_error(err: ComError) -> Error {
 /// A single editor bound to an already active host's document and client ID.
 /// 与已有宿主的文档及客户端 ID 绑定，不能跨线程使用。
 pub struct Adapter {
+    _watch: focus::Watch,
+    pending: Option<Rc<Anchor>>,
     binding: Rc<Binding>,
     state: Rc<RefCell<State<Active>>>,
 }
+
+/// A one-shot reply destination for this input and field. Not cloneable.
+/// 一次输入对应一个不可复制的回复目标，过期结果不得转交新字段。
+#[must_use]
+pub struct InputPermit(std::rc::Weak<Anchor>);
+
+// Only the adapter keeps the caret alive. A delayed reply holds a weak
+// identity and cannot retain the document or its scope provider.
+// 只有适配器持有插入点，延迟回复不会让文档或字段提供方常驻。
+type Anchor = Cell<Option<ITfRange>>;
 
 impl Adapter {
     /// Pass the current context explicitly. Do not infer a destination from
@@ -41,6 +56,7 @@ impl Adapter {
         if client_id == 0 {
             return Err(Error::Denied);
         }
+        let watch = focus::Watch::attach(&thread, focus.clone())?;
         let binding = Rc::new(Binding {
             thread,
             context,
@@ -49,14 +65,14 @@ impl Adapter {
         });
         binding.verify()?;
         Ok(Self {
+            _watch: watch,
+            pending: None,
             binding,
             state: Rc::new(RefCell::new(State::new(focus))),
         })
     }
 
-    /// Call only in a host callback that allows synchronous TSF edits.
-    /// 只在宿主允许同步 TSF 编辑的回调中调用。
-    pub fn apply(&mut self, edit: Edit<'_>) -> Result<Effect, Error> {
+    fn check(&self) -> Result<(), Error> {
         self.state
             .try_borrow()
             .map_err(|_| Error::Refused)?
@@ -66,8 +82,81 @@ impl Adapter {
                 .try_borrow_mut()
                 .map_err(|_| Error::Uncertain)?
                 .invalidate();
+            self.binding.focus.revoke();
             return Err(error);
         }
+        Ok(())
+    }
+
+    /// Call before sending input to the engine. Only a single outstanding
+    /// request is accepted. A new read supersedes the previous result.
+    /// 交给引擎前先检查字段。再次申请将自动废弃前一次结果。
+    pub fn begin_input(&mut self) -> Result<InputPermit, Error> {
+        self.pending = None;
+        self.check()?;
+        let binding = self.binding.clone();
+        let state = self.state.clone();
+        let pending = Rc::new(Anchor::new(None));
+        let anchor = pending.clone();
+        let result = dispatch(
+            |session| {
+                // SAFETY: synchronous read only on the host's bound context.
+                unsafe {
+                    self.binding.context.RequestEditSession(
+                        self.binding.client_id,
+                        session,
+                        TF_ES_SYNC | TF_ES_READ,
+                    )
+                }
+            },
+            move |cookie| {
+                let host = WindowEdit {
+                    binding: &binding,
+                    cookie,
+                };
+                let state = state.try_borrow().map_err(|_| Error::Refused)?;
+                state.check()?;
+                binding.verify()?;
+                anchor.set(Some(host.check_target(state.active())?));
+                binding.verify()?;
+                Ok(Effect::Idle)
+            },
+        );
+        if let Err(error) = result {
+            self.invalidate()?;
+            return Err(error);
+        }
+        self.check()?;
+        let permit = InputPermit(Rc::downgrade(&pending));
+        self.pending = Some(pending);
+        Ok(permit)
+    }
+
+    fn invalidate(&self) -> Result<(), Error> {
+        self.binding.focus.revoke();
+        self.state
+            .try_borrow_mut()
+            .map_err(|_| Error::Uncertain)?
+            .invalidate();
+        Ok(())
+    }
+
+    /// Only in a host callback that allows synchronous TSF edits.
+    /// 只在宿主允许同步 TSF 编辑的回调中调用。
+    pub fn apply(&mut self, permit: InputPermit, edit: Edit<'_>) -> Result<Effect, Error> {
+        if !self
+            .pending
+            .as_ref()
+            .is_some_and(|current| std::ptr::eq(Rc::as_ptr(current), permit.0.as_ptr()))
+        {
+            return Err(Error::StaleFocus);
+        }
+        let expected = self
+            .pending
+            .take()
+            .and_then(|value| value.take())
+            .ok_or(Error::StaleFocus)?;
+        self.check()?;
         let cmd = Command::prepare(edit)?;
         let binding = self.binding.clone();
         let state = self.state.clone();
@@ -88,20 +177,27 @@ impl Adapter {
                     binding: &binding,
                     cookie,
                 };
+                host.verify()?;
+                let current = host.caret()?;
+                // SAFETY: both are collapsed ranges from this context. Use
+                // the new lock's cookie, never a cookie from an old session.
+                if !unsafe { current.IsEqualStart(cookie, &expected, TF_ANCHOR_END) }
+                    .map_err(host_error)?
+                    .as_bool()
+                {
+                    return Err(Error::SelectionChanged);
+                }
                 state
                     .try_borrow_mut()
                     .map_err(|_| Error::Refused)?
                     .run(&host, cmd)
             },
         );
-        if matches!(
-            answer,
-            Err(Error::Uncertain | Error::StaleFocus | Error::Denied | Error::SelectionChanged)
-        ) {
-            self.state
-                .try_borrow_mut()
-                .map_err(|_| Error::Uncertain)?
-                .invalidate();
+        if answer.is_err() {
+            self.invalidate()?;
+        } else if !self.binding.focus.is_current() {
+            self.invalidate()?;
+            return Err(Error::Uncertain);
         }
         answer
     }
@@ -138,10 +234,21 @@ impl Binding {
             if !self.thread.IsThreadFocus().map_err(host_error)?.as_bool() {
                 return Err(Error::StaleFocus);
             }
-            let focused = self.thread.GetFocus().map_err(|_| Error::StaleFocus)?;
-            let top = focused.GetTop().map_err(|_| Error::StaleFocus)?;
-            self.matches(&top)
         }
+        self.verify_document()
+    }
+
+    fn verify_document(&self) -> Result<(), Error> {
+        // SAFETY: verify the current top independently of focus notifications.
+        // An unfocused thread can change its TSF document silently.
+        let current = unsafe { self.thread.GetFocus().and_then(|doc| doc.GetTop()) };
+        if let Ok(top) = current {
+            if self.matches(&top).is_ok() {
+                return Ok(());
+            }
+        }
+        self.focus.revoke();
+        Err(Error::StaleFocus)
     }
 
     fn matches(&self, context: &ITfContext) -> Result<(), Error> {
@@ -276,6 +383,7 @@ impl WindowEdit<'_> {
             }
             self.binding
                 .matches(&range.GetContext().map_err(host_error)?)?;
+            scope::require_text(&self.binding.context, self.cookie, range)?;
             Ok(range.clone())
         }
     }
@@ -309,8 +417,29 @@ impl WindowEdit<'_> {
             {
                 return Err(Error::SelectionChanged);
             }
+            scope::require_text(&self.binding.context, self.cookie, &range)?;
             Ok(range)
         }
+    }
+
+    fn range_at_caret(&self, active: &Active, caret: &ITfRange) -> Result<ITfRange, Error> {
+        let range = self.checked_range(active)?;
+        // SAFETY: both anchors refer to this document under the same lock.
+        if !unsafe { range.IsEqualEnd(self.cookie, caret, TF_ANCHOR_END) }
+            .map_err(host_error)?
+            .as_bool()
+        {
+            return Err(Error::SelectionChanged);
+        }
+        Ok(range)
+    }
+
+    fn check_target(&self, active: Option<&Active>) -> Result<ITfRange, Error> {
+        let caret = self.caret()?;
+        if let Some(active) = active {
+            self.range_at_caret(active, &caret)?;
+        }
+        Ok(caret)
     }
 
     fn verify_live(&self, active: &Active) -> Result<(), Error> {
@@ -382,15 +511,7 @@ impl Locked for WindowEdit<'_> {
     }
 
     fn replace(&self, active: &Active, text: &[u16]) -> Result<(), Error> {
-        let range = self.checked_range(active)?;
-        let caret = self.caret()?;
-        // SAFETY: both anchors refer to this document under the same lock.
-        if !unsafe { range.IsEqualEnd(self.cookie, &caret, TF_ANCHOR_END) }
-            .map_err(host_error)?
-            .as_bool()
-        {
-            return Err(Error::SelectionChanged);
-        }
+        let range = self.range_at_caret(active, &self.caret()?)?;
         self.verify_live(active)?;
         // SAFETY: text belongs to the bounded, caller-supplied command. The
         // empty slice deletes only our composition during explicit cancellation.
@@ -400,6 +521,7 @@ impl Locked for WindowEdit<'_> {
     }
 
     fn finish(&self, active: &Active) -> Result<(), Error> {
+        self.check_target(Some(active))?;
         self.verify_live(active)?;
         // SAFETY: our own composition and its live edit cookie on the STA.
         unsafe { active.composition.EndComposition(self.cookie) }.map_err(host_error)
@@ -408,3 +530,9 @@ impl Locked for WindowEdit<'_> {
 
 #[cfg(test)]
 mod mock;
+
+#[cfg(test)]
+mod metadata;
+
+#[cfg(test)]
+mod documents;

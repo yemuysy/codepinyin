@@ -2,21 +2,25 @@
 
 ## 简体中文
 
-此 Rust 库供已有 Windows 文本宿主按需编辑。它不安装输入法，没有键盘监听、全局热键、网络或后台服务。上游引擎提供组合结果和候选，适配层不读文档正文。此版本没有可切换的系统输入法或独立设置窗口。界面语言由宿主选择，使用 `Error::message(Language::ZhCn)` 或 `Language::En`。
+此 Rust 库供已有的 Windows 文本宿主按需使用。它不安装或激活输入法，不监听键盘、不联网、不常驻，也不读取文档正文。候选和组合结果由上游引擎提供。宿主负责界面、设置和语言，使用 `Error::message(Language::ZhCn)` 或 `Language::En`。本库没有可切换的系统输入法。
 
-1. 仅在应用明确请求、确认允许编辑的普通文本框进入。宿主先排除密码、私密、支付、只读、辅助技术独占及不明字段，再向引擎提供内容。受保护或未知字段禁止进入。`FocusLease` 不能自行判定字段用途。使用辅助技术本身不代表独占。
-2. 使用宿主已持有的 TSF 线程管理器、当前上下文和有效客户端 ID。在原始单线程单元持有一份焦点授权及一份适配器。宿主必须在失焦、切换字段、外部修改、移动光标或权限变化时立即丢弃授权。重新获得焦点时重新申请。不得将旧候选转给新会话。
-3. 仅在允许同步读写的 TSF 回调内调用。单个折叠光标位置可开始组词，修改范围仅限本次组合。每次最多 256 个 UTF-16 单元。不接受空更新、控制符和对象占位符。取消应使用 `Edit::Cancel`。
-4. 正常结束时在授权有效且焦点不变时确认或取消，再释放适配器和授权。中断或返回 `Uncertain` 时停止重放，交由宿主处理现有组合并核对内容。失焦后不会通过释放对象补写或删除文本。未支持异步锁、选区替换、多光标和跨编辑器恢复。
+1. 宿主必须先明确识别普通可编辑文本框并发起请求。拒绝密码、隐私、支付、只读、辅助技术独占及用途不明的字段。使用辅助技术本身不代表独占。[Windows 输入范围](https://learn.microsoft.com/zh-cn/windows/win32/api/inputscope/ne-inputscope-inputscope)只提供用途提示，宿主还须独立核实字段。
+2. 在原单线程单元中持有一份 `FocusLease` 和一份 `Adapter`。一份授权只能绑定一次。绑定时监听线程与文档焦点、文档移除及上下文入栈、出栈。为避免误写，同一线程的其他文档栈变化也会撤销授权。订阅失败即拒绝绑定。
+3. 在宿主允许同步锁的回调中，**每次送入引擎前**调用 `begin_input()`。同步读锁下检查单个折叠光标和已有组合范围。仅接受明确且唯一的 `IS_TEXT`。拒绝缺失、默认、混合或其他范围。旧版调用者需改用 `apply(permit, edit)`，每次保留原始许可并按序处理。新的请求会作废上一份结果。
+4. 写入时在新的同步写锁内核对文档、焦点、用途和插入点。仅限本次组合范围，每次最多 256 个 UTF-16 单元。不接受空更新、控制符或对象占位符。正常结束时在授权仍有效时确认或显式取消。
+5. 失焦、切换字段、权限变化、外部编辑或用户移动光标时，宿主须立即丢弃授权、适配器和待处理引擎结果。无窗口线程曾在切换文档时没有收到焦点通知。文档身份比对可识别检查时仍在别处的焦点。若两次检查之间已切回原字段且没有任何通知，必须依赖宿主撤销。回到该字段仍须重新申请。
+6. 发生中断或返回 `Uncertain` 时，停止重放，交由宿主核对现有组合。释放对象不会补写或删除文字。未支持异步锁、选区替换、多光标和跨编辑器恢复。
 
 ## English
 
-This Rust library adapts engine-provided preedit and commit strings to an existing Windows TSF host. It installs nothing and provides no keyboard listener, hotkeys, network access or background process. It does not retrieve document text. There is no system-selectable IME or standalone Settings UI. The host selects the language for `Error::message`.
+This Rust library works inside an existing Windows TSF host. It neither installs nor activates an input service. It has no keyboard listener, network access, background process or document-text retrieval. The upstream engine supplies preedit and commit text. The host owns Settings and localization through `Error::message`.
 
-1. The app must explicitly request an edit and positively identify an ordinary editable field before invoking the engine. Deny passwords, sensitive/payment fields, read-only or unknown contexts and exclusive assistive input. Accessibility use alone is not an exclusive mode. The grant cannot classify a field on its own.
-2. Use the host's existing thread manager, context and client ID on the same STA. Keep one lease and adapter per focus interval. Drop the lease immediately on blur, field changes, external edits, caret movement or policy changes. Reacquire on refocus and discard stale candidates.
-3. Call only from TSF callbacks allowing synchronous writes. A single collapsed caret starts an owned composition. Each change accepts at most 256 UTF-16 units. Empty updates, control characters and embedded object markers are refused. Use explicit cancellation to clear a composition.
-4. Commit or cancel while focus and policy still allow the edit, then release the adapter and lease. On interruption or `Uncertain`, never replay a command. Let the host reconcile its composition and inspect the current text. Dropping objects never triggers cleanup writes. Async locks, selection replacement, multiple carets and cross-editor recovery are unsupported.
+1. The host must explicitly request input in a verified editable plain-text field. Exclude password, private, payment, read-only, unknown and exclusive assistive fields. Accessibility use alone does not imply exclusivity. [Windows input scopes](https://learn.microsoft.com/en-us/windows/win32/api/inputscope/ne-inputscope-inputscope) are hints. The host must independently establish permission.
+2. Keep one lease and adapter on the original STA. Each lease permits a single binding. Thread and document focus events, document removal and stack changes revoke it. Stack changes elsewhere on the same thread can revoke it too. Incomplete subscriptions prevent binding.
+3. In a callback that permits synchronous locks, call `begin_input()` **before each engine request**. The read session checks the collapsed caret and any active composition. Only one explicit `IS_TEXT` is allowed. Missing, default, mixed and other scopes fail closed. Migrate to `apply(permit, edit)` and retain the original permit with the request. Serialize requests because a new one supersedes the old result.
+4. Under a fresh synchronous write lock, recheck focus, document, purpose and insertion point. Edits affect only the owned composition. Limit updates to 256 UTF-16 units. Reject empty updates, control characters and object markers. Commit or cancel explicitly while the grant is current.
+5. Drop the lease, adapter and pending engine results on blur, field change, external edits, user caret movement or policy changes. A windowless thread in our test changed documents silently. Identity checks detect another target at check time. A silent round trip between checks requires host revocation. Reacquire on return.
+6. Never replay after an interruption or `Uncertain`. Let the host reconcile the composition. Dropping objects performs no cleanup writes. Async locks, selection replacement, multiple carets and cross-editor recovery remain unsupported.
 
 ## 宿主示例 / Host integration
 
@@ -31,26 +35,37 @@ fn compose(
     use codepinyin_tsf::{Adapter, Edit, FocusLease};
     let lease = FocusLease::request(verified_field)?;
     let mut editor = Adapter::bind(manager, context, client, lease.token())?;
-    editor.apply(Edit::Update("ni"))?;
-    editor.apply(Edit::Commit("你"))?;
+    let first = editor.begin_input()?;
+    editor.apply(first, Edit::Update("ni"))?;
+    let second = editor.begin_input()?;
+    editor.apply(second, Edit::Commit("你"))?;
     Ok(())
 }
 ```
 
-实际宿主跨回调保存这两个对象，示例仅说明调用顺序。正式使用前需要验证安全字段判定、真实 TSF 回调时机、宿主兼容性、屏幕阅读器、延迟与内存。
+示例仅说明顺序。实际宿主跨回调持有授权和适配器。许可留在原线程，在读锁返回后再处理引擎请求。每个结果只能交给原目标一次。
 
-Real hosts retain both objects across callbacks. This example shows ordering only. Validate field classification, TSF callback timing, editor compatibility, screen reader behavior, latency and memory before real use.
+This example shows ordering only. Retain the lease and adapter across callbacks. Keep permits on the original thread and run the engine after the read lock has returned. Deliver each result once to the original destination.
 
 ## 验证 / Verification
 
 ```sh
-cargo test --locked
+cargo test --locked --release
 cargo clippy --locked --all-targets -- -D warnings
 cargo check --locked --target x86_64-pc-windows-gnu
 ```
 
-在 Windows 运行 `cargo test --locked --release` 可额外验证进程内模拟 COM 宿主。测试不连接系统输入法或日用应用。
+普通 Windows 测试使用模拟 COM 编辑宿主。以下可选测试仅适合支持 TSF 的 Windows 桌面环境，使用独立无窗口 STA、自建内存文档、合成字段类型及同步读锁。它禁止激活文本服务及同步键盘布局，不关联任何窗口。真实应用写入、键盘、读屏、系统输入法安装与长期资源仍待验。
 
-On Windows, `cargo test --locked --release` also covers in-process COM test doubles. Tests use synthetic data only, with no live IME or editor.
+Regular Windows tests use a synthetic COM editor. The opt-in Windows desktop test below uses a windowless STA, private in-memory documents, synthetic field metadata and synchronous read sessions. It forbids text-service activation and layout synchronization at initialization, with no window association. Live host writes, physical keys, screen readers, IME setup and long-term resource use remain unverified.
 
-[RequestEditSession](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontext-requesteditsession) · [StartComposition](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontextcomposition-startcomposition) · [SetText](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfrange-settext) · [EndComposition](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcomposition-endcomposition)
+```sh
+cargo test --locked --release windows_in_memory_documents -- --ignored --nocapture
+```
+
+## 原生接口 / Native references
+
+- [Thread focus](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nn-msctf-itfthreadfocussink) · [Document events](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nn-msctf-itfthreadmgreventsink) · [UnadviseSink](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfsource-unadvisesink)
+- [ITfInputScope](https://learn.microsoft.com/en-us/windows/win32/api/inputscope/nn-inputscope-itfinputscope) · [GetValue](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfreadonlyproperty-getvalue) · [GetInputScopes](https://learn.microsoft.com/en-us/windows/win32/api/inputscope/nf-inputscope-itfinputscope-getinputscopes)
+- [RequestEditSession](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontext-requesteditsession) · [StartComposition](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontextcomposition-startcomposition) · [SetText](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfrange-settext) · [EndComposition](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcomposition-endcomposition)
+- [ActivateEx](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfthreadmgrex-activateex) · [CreateContext](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfdocumentmgr-createcontext) · [ITfContextOwner](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nn-msctf-itfcontextowner)

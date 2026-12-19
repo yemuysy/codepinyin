@@ -59,6 +59,11 @@ impl<C> State<C> {
         }
     }
 
+    #[cfg(windows)]
+    pub fn active(&self) -> Option<&C> {
+        self.active.as_ref()
+    }
+
     pub fn invalidate(&mut self) {
         self.invalid = true;
         self.active = None;

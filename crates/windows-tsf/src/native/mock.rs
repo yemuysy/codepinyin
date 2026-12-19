@@ -1,7 +1,9 @@
 //! In-process TSF test doubles. All interfaces and strings are synthetic.
 //! 进程内 TSF 模拟对象。所有接口与字符串均为合成测试数据。
+use super::metadata::{attribute, Metadata};
 use super::*;
 use crate::{Field, FocusLease};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::{
     Foundation::{E_NOTIMPL, HWND},
     System::Com::IDataObject,
@@ -36,11 +38,22 @@ struct Data {
     writes: Cell<u32>,
     ends: Cell<u32>,
     requests: Cell<u32>,
+    checks: Cell<u32>,
+    purpose: Cell<Metadata>,
+    hide_scope: Cell<bool>,
+    change_on_write: Cell<bool>,
+    change_on_start: Cell<bool>,
+    focus_on_write: Cell<bool>,
+    fail_documents: Cell<bool>,
+    thread_sink: RefCell<Option<ITfThreadFocusSink>>,
+    doc_sink: RefCell<Option<ITfThreadMgrEventSink>>,
     sink: RefCell<Option<ITfCompositionSink>>,
 }
 
 #[implement(
     ITfThreadMgrEx,
+    ITfSource,
+    ITfReadOnlyProperty,
     ITfDocumentMgr,
     ITfContext,
     ITfContextComposition,
@@ -134,13 +147,35 @@ impl ITfContext_Impl for FakeStore_Impl {
         dwflags: TF_CONTEXT_EDIT_CONTEXT_FLAGS,
     ) -> ComResult<HRESULT> {
         require(tid == CLIENT && !self.0.writable.get())?;
-        self.0.requests.set(self.0.requests.get() + 1);
+        let write = dwflags == TF_ES_SYNC | TF_ES_READWRITE;
+        if write {
+            self.0.requests.set(self.0.requests.get() + 1);
+            if self.0.change_on_write.get() {
+                self.0.purpose.set(Metadata::Values(&[IS_PRIVATE]));
+            }
+            if self.0.focus_on_write.get() {
+                let sink = self
+                    .0
+                    .thread_sink
+                    .borrow()
+                    .clone()
+                    .ok_or_else(|| ComError::from_hresult(E_ABORT))?;
+                // SAFETY: synthetic, synchronous blur and return on this STA.
+                unsafe {
+                    sink.OnKillThreadFocus()?;
+                    sink.OnSetThreadFocus()?;
+                }
+            }
+        } else {
+            require(dwflags == TF_ES_SYNC | TF_ES_READ)?;
+            self.0.checks.set(self.0.checks.get() + 1);
+        }
         self.0.session_flags.set(dwflags.0);
-        if self.0.switch_on_lock.get() {
+        if write && self.0.switch_on_lock.get() {
             self.0.other_document.set(true);
         }
         let callback = pes.ok()?;
-        self.0.writable.set(true);
+        self.0.writable.set(write);
         // SAFETY: the supplied editor callback lives for this synchronous call.
         let result = unsafe { callback.DoEditSession(COOKIE) };
         self.0.writable.set(false);
@@ -221,8 +256,13 @@ impl ITfContext_Impl for FakeStore_Impl {
     }
 #[rustfmt::skip]
     fn GetProperty(&self, _: *const GUID) -> ComResult<ITfProperty> { Err(ComError::from_hresult(E_NOTIMPL)) }
-#[rustfmt::skip]
-    fn GetAppProperty(&self, _: *const GUID) -> ComResult<ITfReadOnlyProperty> { Err(ComError::from_hresult(E_NOTIMPL)) }
+    fn GetAppProperty(&self, guid: *const GUID) -> ComResult<ITfReadOnlyProperty> {
+        // SAFETY: called with an immutable GUID from require_text.
+        require(
+            !guid.is_null() && unsafe { *guid } == GUID_PROP_INPUTSCOPE && !self.0.hide_scope.get(),
+        )?;
+        Ok(self.to_interface())
+    }
 #[rustfmt::skip]
     fn TrackProperties(&self, _: *const *const GUID, _: u32, _: *const *const GUID, _: u32) -> ComResult<ITfReadOnlyProperty> { Err(ComError::from_hresult(E_NOTIMPL)) }
 #[rustfmt::skip]
@@ -242,6 +282,9 @@ impl ITfContextComposition_Impl for FakeStore_Impl {
         require(ecwrite == COOKIE && !self.0.refuse_start.get() && self.0.sink.borrow().is_none())?;
         let r = pcompositionrange.ok()?.cast_object_ref::<FakeRange>()?;
         require(r.start.get() == r.end.get() && r.start.get() == 0)?;
+        if self.0.change_on_start.get() {
+            self.0.purpose.set(Metadata::Values(&[IS_NUMERIC_PASSWORD]));
+        }
         self.0.sink.replace(psink.cloned());
         Ok(self.to_interface())
     }
@@ -367,8 +410,16 @@ impl ITfRange_Impl for FakeRange_Impl {
     }
 }
 
+impl Adapter {
+    fn try_edit(&mut self, edit: Edit<'_>) -> Result<Effect, Error> {
+        let ticket = self.begin_input()?;
+        self.apply(ticket, edit)
+    }
+}
+
 fn fixture() -> (Adapter, FocusLease, Rc<Data>) {
     let data = Rc::new(Data::default());
+    data.purpose.set(Metadata::Values(&[IS_TEXT]));
     let ctx: ITfContext = FakeStore(data.clone()).into();
     let thread = ctx.cast::<ITfThreadMgr>().unwrap();
     let lease = FocusLease::request(Field::PlainText).unwrap();
@@ -379,14 +430,17 @@ fn fixture() -> (Adapter, FocusLease, Rc<Data>) {
 #[test]
 fn typed_update_confirm_cancel() {
     let (mut adapter, _lease, data) = fixture();
-    assert_eq!(adapter.apply(Edit::Update("pin")), Ok(Effect::Composing));
-    assert_eq!(adapter.apply(Edit::Update("拼🙂")), Ok(Effect::Composing));
+    assert_eq!(adapter.try_edit(Edit::Update("pin")), Ok(Effect::Composing));
+    assert_eq!(
+        adapter.try_edit(Edit::Update("拼🙂")),
+        Ok(Effect::Composing)
+    );
     assert_eq!(data.cursor.get(), 3);
-    assert_eq!(adapter.apply(Edit::Cancel), Ok(Effect::Cancelled));
+    assert_eq!(adapter.try_edit(Edit::Cancel), Ok(Effect::Cancelled));
     assert!(data.text.borrow().is_empty());
     assert_eq!(data.cursor.get(), 0);
     assert_eq!(
-        adapter.apply(Edit::Commit("中文,();")),
+        adapter.try_edit(Edit::Commit("中文,();")),
         Ok(Effect::Committed)
     );
     assert_eq!(String::from_utf16(&data.text.borrow()).unwrap(), "中文,();");
@@ -403,11 +457,11 @@ fn typed_update_confirm_cancel() {
 fn invalid_document_at_lock_is_rejected() {
     let (mut adapter, _lease, data) = fixture();
     data.switch_on_lock.set(true);
-    assert_eq!(adapter.apply(Edit::Commit("x")), Err(Error::StaleFocus));
+    assert_eq!(adapter.try_edit(Edit::Commit("x")), Err(Error::StaleFocus));
     assert_eq!(data.requests.get(), 1);
     assert_eq!(data.writes.get(), 0);
     data.other_document.set(false);
-    assert_eq!(adapter.apply(Edit::Commit("x")), Err(Error::Interrupted));
+    assert_eq!(adapter.try_edit(Edit::Commit("x")), Err(Error::Interrupted));
 }
 
 #[test]
@@ -420,7 +474,7 @@ fn secure_readonly_or_disjoint_do_not_request_a_session() {
             2 => data.status_flags.set(TF_SS_DISJOINTSEL),
             _ => data.status_flags.set(TF_SS_TRANSITORY),
         }
-        assert_eq!(adapter.apply(Edit::Update("x")), Err(Error::Denied));
+        assert_eq!(adapter.try_edit(Edit::Update("x")), Err(Error::Denied));
         assert_eq!(data.requests.get(), 0);
         assert_eq!(data.writes.get(), 0);
     }
@@ -440,7 +494,7 @@ fn refuse_selection_or_declined_composition() {
         let (mut adapter, _lease, data) = fixture();
         data.refuse_start.set(!selected);
         data.selected.set(selected);
-        let result = adapter.apply(Edit::Update("x"));
+        let result = adapter.try_edit(Edit::Update("x"));
         if selected {
             assert_eq!(result, Err(Error::SelectionChanged));
         } else {
@@ -454,14 +508,14 @@ fn refuse_selection_or_declined_composition() {
 fn moved_caret_or_resized_range_preserved() {
     for resize in [false, true] {
         let (mut adapter, _lease, data) = fixture();
-        adapter.apply(Edit::Update("abc")).unwrap();
+        adapter.try_edit(Edit::Update("abc")).unwrap();
         if resize {
             data.text.borrow_mut().push(0x41);
             data.cursor.set(4);
         } else {
             data.cursor.set(1);
         }
-        assert_eq!(adapter.apply(Edit::Cancel), Err(Error::SelectionChanged));
+        assert_eq!(adapter.try_edit(Edit::Cancel), Err(Error::SelectionChanged));
         assert_eq!(data.writes.get(), 1);
     }
 }
@@ -469,12 +523,12 @@ fn moved_caret_or_resized_range_preserved() {
 #[test]
 fn owner_termination_disarms_future_edits() {
     let (mut adapter, _lease, data) = fixture();
-    adapter.apply(Edit::Update("abc")).unwrap();
+    adapter.try_edit(Edit::Update("abc")).unwrap();
     let active = adapter.binding.context.cast::<ITfComposition>().unwrap();
     let sink = data.sink.borrow_mut().take().unwrap();
     // SAFETY: both objects belong to this synthetic test on the same thread.
     unsafe { sink.OnCompositionTerminated(COOKIE, &active) }.unwrap();
-    assert_eq!(adapter.apply(Edit::Commit("a")), Err(Error::Interrupted));
+    assert_eq!(adapter.try_edit(Edit::Commit("a")), Err(Error::Interrupted));
     assert_eq!(data.writes.get(), 1);
 }
 
@@ -482,9 +536,9 @@ fn owner_termination_disarms_future_edits() {
 fn partial_mutation_disables_retry() {
     let (mut adapter, _lease, data) = fixture();
     data.refuse_selection.set(true);
-    assert_eq!(adapter.apply(Edit::Commit("a")), Err(Error::Uncertain));
+    assert_eq!(adapter.try_edit(Edit::Commit("a")), Err(Error::Uncertain));
     data.refuse_selection.set(false);
-    assert_eq!(adapter.apply(Edit::Commit("a")), Err(Error::Interrupted));
+    assert_eq!(adapter.try_edit(Edit::Commit("a")), Err(Error::Interrupted));
     assert_eq!(data.writes.get(), 1);
 }
 
@@ -548,10 +602,10 @@ fn bounded_update_sample() {
     for n in 0..10_000 {
         let text = if n % 2 == 0 { "pin" } else { "拼音,pin()" };
         let start = std::time::Instant::now();
-        assert_eq!(adapter.apply(Edit::Update(text)), Ok(Effect::Composing));
+        assert_eq!(adapter.try_edit(Edit::Update(text)), Ok(Effect::Composing));
         nanos.push(start.elapsed().as_nanos());
     }
-    assert_eq!(adapter.apply(Edit::Cancel), Ok(Effect::Cancelled));
+    assert_eq!(adapter.try_edit(Edit::Cancel), Ok(Effect::Cancelled));
     assert_eq!(data.writes.get(), 10_001);
     drop(adapter);
     assert_eq!(Rc::strong_count(&data), 1);
@@ -560,4 +614,218 @@ fn bounded_update_sample() {
         "模拟宿主 / Mock TSF · n=10000 · p50={} ns · p95={} ns · max={} ns",
         nanos[4999], nanos[9499], nanos[9999]
     );
+}
+
+impl ITfSource_Impl for FakeStore_Impl {
+    fn AdviseSink(&self, iid: *const GUID, object: Ref<IUnknown>) -> ComResult<u32> {
+        require(!iid.is_null())?;
+        // SAFETY: the binder supplies a static interface ID.
+        let iid = unsafe { *iid };
+        if iid == ITfThreadFocusSink::IID {
+            require(self.0.thread_sink.borrow().is_none())?;
+            self.0.thread_sink.replace(Some(object.ok()?.cast()?));
+            Ok(1)
+        } else {
+            require(
+                iid == ITfThreadMgrEventSink::IID
+                    && !self.0.fail_documents.get()
+                    && self.0.doc_sink.borrow().is_none(),
+            )?;
+            self.0.doc_sink.replace(Some(object.ok()?.cast()?));
+            Ok(2)
+        }
+    }
+    fn UnadviseSink(&self, cookie: u32) -> ComResult<()> {
+        require(match cookie {
+            1 => self.0.thread_sink.borrow_mut().take().is_some(),
+            2 => self.0.doc_sink.borrow_mut().take().is_some(),
+            _ => false,
+        })
+    }
+}
+
+impl ITfReadOnlyProperty_Impl for FakeStore_Impl {
+    fn GetType(&self) -> ComResult<GUID> {
+        Ok(GUID_PROP_INPUTSCOPE)
+    }
+
+    fn EnumRanges(&self, _: u32, _: OutRef<IEnumTfRanges>, _: Ref<ITfRange>) -> ComResult<()> {
+        Err(ComError::from_hresult(E_NOTIMPL))
+    }
+
+    fn GetValue(&self, ec: u32, range: Ref<ITfRange>) -> ComResult<VARIANT> {
+        let range = range.ok()?.cast_object_ref::<FakeRange>()?;
+        require(ec == COOKIE && Rc::ptr_eq(&self.0, &range.data))?;
+        Ok(attribute(self.0.purpose.get()))
+    }
+
+    fn GetContext(&self) -> ComResult<ITfContext> {
+        Ok(self.to_interface())
+    }
+}
+
+#[test]
+fn sensitive_missing_ambiguous_or_malformed_fields_are_rejected_before_input() {
+    for value in [
+        Metadata::Missing,
+        Metadata::WrongType,
+        Metadata::Failed,
+        Metadata::Null,
+        Metadata::Values(&[]),
+        Metadata::Values(&[IS_DEFAULT]),
+        Metadata::Values(&[IS_PRIVATE]),
+        Metadata::Values(&[IS_PASSWORD]),
+        Metadata::Values(&[IS_NUMERIC_PASSWORD]),
+        Metadata::Values(&[IS_NUMERIC_PIN]),
+        Metadata::Values(&[IS_ALPHANUMERIC_PIN]),
+        Metadata::Values(&[IS_ALPHANUMERIC_PIN_SET]),
+        Metadata::Values(&[IS_TEXT, IS_PRIVATE]),
+        Metadata::Values(&[IS_TEXT, IS_TEXT]),
+        Metadata::Values(&[InputScope(9999)]),
+    ] {
+        let (mut adapter, lease, data) = fixture();
+        data.purpose.set(value);
+        assert!(matches!(adapter.begin_input(), Err(Error::Denied)));
+        assert!(!lease.token().is_current());
+        assert_eq!(data.checks.get(), 1);
+        assert_eq!(data.requests.get(), 0);
+        assert_eq!(data.writes.get(), 0);
+        assert!(data.sink.borrow().is_none());
+        drop(adapter);
+        assert_eq!(Rc::strong_count(&data), 1);
+    }
+    let (mut adapter, _lease, data) = fixture();
+    data.hide_scope.set(true);
+    assert!(matches!(adapter.begin_input(), Err(Error::Denied)));
+    assert_eq!(data.requests.get(), 0);
+}
+
+#[test]
+fn field_changed_between_checks_never_receives_input() {
+    for stage in 0..3 {
+        let (mut adapter, lease, data) = fixture();
+        let pending = adapter.begin_input().unwrap();
+        match stage {
+            0 => data.change_on_write.set(true),
+            1 => data.change_on_start.set(true),
+            _ => data.focus_on_write.set(true),
+        }
+        assert!(matches!(
+            adapter.apply(pending, Edit::Commit("错")),
+            Err(Error::Denied | Error::StaleFocus)
+        ));
+        assert_eq!(data.writes.get(), 0);
+        assert!(!lease.token().is_current());
+        drop(adapter);
+        assert_eq!(Rc::strong_count(&data), 1);
+    }
+}
+
+#[test]
+fn stale_results_cannot_consume_a_newer_or_different_fields_permit() {
+    let (mut a, _first, field_a) = fixture();
+    let (mut b, _second, field_b) = fixture();
+    let superseded = a.begin_input().unwrap();
+    let from_a = a.begin_input().unwrap();
+    let from_b = b.begin_input().unwrap();
+    assert_eq!(
+        a.apply(superseded, Edit::Commit("过期")),
+        Err(Error::StaleFocus)
+    );
+    assert_eq!(b.apply(from_a, Edit::Commit("甲")), Err(Error::StaleFocus));
+    assert_eq!(field_a.requests.get(), 0);
+    assert_eq!(field_b.requests.get(), 0);
+    assert_eq!(b.apply(from_b, Edit::Commit("乙")), Ok(Effect::Committed));
+    assert_eq!(String::from_utf16(&field_b.text.borrow()).unwrap(), "乙");
+    assert_eq!(field_b.writes.get(), 1);
+}
+
+#[test]
+fn transient_focus_loss_and_late_callbacks_are_isolated() {
+    let (mut adapter, lease, data) = fixture();
+    adapter.try_edit(Edit::Update("pin")).unwrap();
+    let stale = adapter.begin_input().unwrap();
+    let old_sink = data.thread_sink.borrow().clone().unwrap();
+    // SAFETY: these notifications target our in-memory object only.
+    unsafe {
+        old_sink.OnKillThreadFocus().unwrap();
+        old_sink.OnSetThreadFocus().unwrap();
+    }
+    assert!(!lease.token().is_current());
+    assert_eq!(adapter.apply(stale, Edit::Cancel), Err(Error::StaleFocus));
+    assert_eq!(data.writes.get(), 1);
+    assert_eq!(data.ends.get(), 0);
+    assert_eq!(String::from_utf16(&data.text.borrow()).unwrap(), "pin");
+    drop(adapter);
+    assert!(data.thread_sink.borrow().is_none());
+    assert!(data.doc_sink.borrow().is_none());
+    assert_eq!(Rc::strong_count(&data), 1);
+    let (mut next, renewed, _) = fixture();
+    // SAFETY: a retained old observer can never revoke the new grant.
+    unsafe { old_sink.OnKillThreadFocus().unwrap() };
+    assert!(renewed.token().is_current());
+    next.try_edit(Edit::Commit("新")).unwrap();
+}
+
+#[test]
+fn failed_subscription_and_failed_focus_checks_rollback() {
+    for fail_second in [true, false] {
+        let data = Rc::new(Data::default());
+        data.fail_documents.set(fail_second);
+        data.other_document.set(!fail_second);
+        let ctx: ITfContext = FakeStore(data.clone()).into();
+        let thread = ctx.cast::<ITfThreadMgr>().unwrap();
+        let lease = FocusLease::request(Field::PlainText).unwrap();
+        assert!(Adapter::bind(thread, ctx, CLIENT, lease.token()).is_err());
+        assert!(!lease.token().is_current());
+        assert!(data.thread_sink.borrow().is_none());
+        assert!(data.doc_sink.borrow().is_none());
+        assert_eq!(Rc::strong_count(&data), 1);
+        assert_eq!(Rc::weak_count(&lease.0), 0);
+    }
+}
+
+#[test]
+fn delayed_first_candidate_cannot_follow_a_moved_caret() {
+    let (mut editor, _lease, data) = fixture();
+    let pending = editor.begin_input().unwrap();
+    data.cursor.set(1);
+    assert_eq!(
+        editor.apply(pending, Edit::Commit("旧")),
+        Err(Error::SelectionChanged)
+    );
+    assert!(data.sink.borrow().is_none());
+    assert_eq!(data.writes.get(), 0);
+}
+
+#[test]
+fn an_outstanding_permit_cannot_keep_the_document_alive() {
+    let (mut editor, lease, data) = fixture();
+    let pending = editor.begin_input().unwrap();
+    drop(editor);
+    assert_eq!(Rc::strong_count(&data), 1);
+    assert_eq!(Rc::weak_count(&lease.0), 0);
+    assert!(!lease.token().is_current());
+    assert!(pending.0.upgrade().is_none());
+}
+
+#[test]
+fn document_callback_alone_revokes_a_reply_after_focus_returns() {
+    let (mut editor, lease, data) = fixture();
+    let ticket = editor.begin_input().unwrap();
+    let sink = data.doc_sink.borrow().clone().unwrap();
+    let original = editor.binding.context.cast::<ITfDocumentMgr>().unwrap();
+    let other: ITfDocumentMgr = FakeStore(Rc::new(Data::default())).into();
+    // SAFETY: only the two synthetic document interfaces are referenced.
+    unsafe {
+        sink.OnSetFocus(&other, &original).unwrap();
+        sink.OnSetFocus(&original, &other).unwrap();
+    }
+    assert!(!lease.token().is_current());
+    assert_eq!(
+        editor.apply(ticket, Edit::Commit("旧")),
+        Err(Error::StaleFocus)
+    );
+    assert_eq!(data.requests.get(), 0);
+    assert_eq!(data.writes.get(), 0);
 }

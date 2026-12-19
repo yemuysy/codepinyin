@@ -266,3 +266,18 @@ fn messages_are_bilingual_and_payload_free() {
         assert_ne!(zh, en);
     }
 }
+
+#[test]
+fn single_binding_and_revocation_are_permanent() {
+    let lease = FocusLease::request(Field::PlainText).unwrap();
+    let first = lease.token();
+    first.claim().unwrap();
+    assert_eq!(lease.token().claim(), Err(Error::StaleFocus));
+    first.revoke();
+    assert!(!lease.token().is_current());
+    assert_eq!(lease.token().claim(), Err(Error::StaleFocus));
+    let second = FocusLease::request(Field::PlainText).unwrap();
+    second.token().claim().unwrap();
+    first.revoke();
+    assert!(second.token().is_current());
+}
