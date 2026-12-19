@@ -57,8 +57,8 @@ runtime/
 ## 测试范围 / Test scope
 
 - `node tests/layout.cjs` 使用 Playwright 和 Chromium 在本地测试合成候选。可设 `CP_PLAYWRIGHT` 与 `CP_CHROME` 指定已有的模块和浏览器。屏幕图和 layout.json 只供本机验收。
-- `tests/build_fixture.py` 只在系统临时副本注入测试，产出隐藏的 CodePinyinTest.exe。将测试程序与独立资源放在专用测试目录，工作目录及用户、临时和 WebView2 数据目录各用新建的空目录。运行后检查退出码及工作目录里的 report.json。`--measure` 使测试通过后多停留 24 秒。不要把测试程序打包。
+- `tests/build_fixture.py` 只在系统临时副本注入测试，产出隐藏的 CodePinyinTest.exe。将测试程序与独立资源放在专用测试目录，工作目录及用户、临时和 WebView2 数据目录各用新建的空目录。运行后检查退出码及工作目录里的 report.json。`--measure` 使测试通过后多停留 24 秒。加 `--product-focus` 让隐藏窗口沿用产品的焦点配置，默认测试则显式关闭聚焦。两种测量分别记录，不能当作前台或常驻输入服务结果。不要把测试程序打包。
 - Windows x64 只验过隔离 WebView2 合成输入。Linux 只验过引擎，macOS 尚未接入。系统 TSF 与日常应用、真实按键、读屏、跨屏缩放和长期使用均需后续实测。公开分发前需另核依赖和词库许可。
 - Run `node tests/layout.cjs` with Playwright and Chromium for offline mock candidates. Optionally set `CP_PLAYWRIGHT` and `CP_CHROME`. Local output includes screenshots and layout.json.
-- The fixture builder injects tests into a temporary copy only. Place CodePinyinTest.exe with private test assets. Use new empty working, profile, temporary and WebView2 data directories. Inspect the exit status and report.json. With `--measure`, successful checks wait 24 seconds before exiting. Never ship this executable.
+- The fixture builder injects tests into a temporary copy only. Place CodePinyinTest.exe with private test assets. Use new empty working, profile, temporary and WebView2 data directories. Inspect the exit status and report.json. With `--measure`, successful checks wait 24 seconds before exiting. The optional `--product-focus` retains the product focus configuration instead of explicitly disabling focus. Both fixtures stay hidden. Keep their GPU process readings separate from foreground and resident service results. Never ship this executable.
 - Windows x64 checks used synthetic input in an isolated WebView2. Linux coverage is engine-only. macOS, real TSF clients, physical typing, screen readers, mixed-DPI displays and prolonged use remain untested. Audit runtime and data licenses before redistribution.

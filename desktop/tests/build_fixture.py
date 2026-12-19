@@ -17,6 +17,8 @@ parser.add_argument("--target", default="x86_64-pc-windows-gnu",
                     help="Windows x64 toolchain / Windows x64 工具链")
 parser.add_argument("--measure", action="store_true",
                     help="Wait 24 s after the checks / 检查后留出 24 秒采样")
+parser.add_argument("--product-focus", action="store_true",
+                    help="Inherit the app focus flag in the hidden lab / 隐藏窗口沿用产品焦点设置")
 args = parser.parse_args()
 if args.target not in ("x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc"):
     parser.error("Windows x64 only / 仅限 Windows x64")
@@ -53,7 +55,12 @@ with tempfile.TemporaryDirectory(prefix="codepinyin-fixture-") as tmp:
     patch("Cargo.toml", 'name = "CodePinyin"', 'name = "CodePinyinTest"')
     conf = dest / "tauri.conf.json"
     config = json.loads(conf.read_text(encoding="utf-8"))
-    config["app"]["windows"][0].update(visible=False, create=False, focus=False)
+    window = config["app"]["windows"][0]
+    window.update(visible=False, create=False)
+    # Keep both modes reproducible. Focus handling can change WebView GPU retention.
+    # 保留两种隐藏测试，焦点处理会影响 WebView GPU 进程内存。
+    if not args.product_focus:
+        window["focus"] = False
     config["identifier"] += ".fixture"
     conf.write_text(json.dumps(config), encoding="utf-8")
     patch("src/main.rs", ".invoke_handler(tauri::generate_handler![update])",
