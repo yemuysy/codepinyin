@@ -1,8 +1,8 @@
-name: Windows
+name: Desktop profiles
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -12,10 +12,34 @@ permissions:
 
 jobs:
   package:
-    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            platform: windows-x64
+            target: x86_64-pc-windows-msvc
+            python: python
+          - os: macos-15
+            platform: macos-arm64
+            target: aarch64-apple-darwin
+            python: python3
+          - os: macos-15-intel
+            platform: macos-x64
+            target: x86_64-apple-darwin
+            python: python3
+          - os: ubuntu-24.04
+            platform: linux-x64
+            target: x86_64-unknown-linux-gnu
+            python: python3
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
     env:
-      TARGET: x86_64-pc-windows-msvc
+      TARGET: ${{ matrix.target }}
+      PYTHON: ${{ matrix.python }}
       PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -23,29 +47,29 @@ jobs:
           persist-credentials: false
       - run: rustup update stable --no-self-update
       - run: rustup default stable
-      - run: rustup target add x86_64-pc-windows-msvc
+      - run: rustup target add "$TARGET"
       - run: rustup component add rustfmt clippy
+      - name: Require native architecture / 确认原生架构
+        run: |
+          rustc -vV | tr -d '\r' | grep -Fx "host: $TARGET"
       - run: cargo fmt --all --check
       - run: rustfmt --edition 2021 --check scripts/engine.rs
-      - run: cargo clippy --locked --target x86_64-pc-windows-msvc --all-targets -- -D warnings
-      - run: cargo test --locked --release --target x86_64-pc-windows-msvc
-      - run: cargo build --locked --release --target x86_64-pc-windows-msvc --bin codepinyin
-      - name: Package and verify tag / 打包并核对版本
-        shell: pwsh
+      - run: cargo clippy --locked --target "$TARGET" --all-targets -- -D warnings
+      - run: cargo test --locked --release --target "$TARGET"
+      - run: cargo build --locked --release --target "$TARGET" --bin codepinyin
+      - name: Package and check the tag / 打包并核对版本
         run: |
-          $options = @('scripts/package.py', 'release', '--target', $env:TARGET, '--sums')
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $options += @('--tag', $env:GITHUB_REF_NAME)
-          }
-          python @options
+          options=(scripts/package.py release --target "$TARGET" --sums)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            options+=(--tag "$GITHUB_REF_NAME")
+          fi
+          "$PYTHON" "${options[@]}"
       - name: Test extracted CLI with synthetic folders / 合成目录验收
-        run: python scripts/smoke.py release
+        run: '"$PYTHON" scripts/smoke.py release'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: CodePinyin-windows-x64
-          path: |
-            release/CodePinyin-*-windows-x64.zip
-            release/SHA256SUMS.txt
+          name: CodePinyin-${{ matrix.platform }}
+          path: release/CodePinyin-*-${{ matrix.platform }}.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -58,7 +82,13 @@ jobs:
       actions: read
       contents: write
     steps:
-      - shell: bash
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: CodePinyin-*
+          merge-multiple: true
+          path: assets
+      - working-directory: assets
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -66,10 +96,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh run download "$GITHUB_RUN_ID" -n CodePinyin-windows-x64
-          zip="CodePinyin-${TAG#v}-windows-x64.zip"
-          test -f "$zip"
+          files=()
+          for platform in windows-x64 macos-arm64 macos-x64 linux-x64; do
+            file="CodePinyin-${TAG#v}-$platform.zip"
+            test -s "$file"
+            files+=("$file")
+          done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
           sha256sum --check --strict SHA256SUMS.txt
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
           gh release create "$TAG" --verify-tag --title "CodePinyin $TAG" \
-            --notes "独立离线拼音方案，中文输入保留英文标点。需要现有小狼毫、朙月拼音和 OpenCC。 · Offline Pinyin profile with ASCII punctuation. Requires Weasel, Luna Pinyin and OpenCC." \
-            "$zip" SHA256SUMS.txt
+            --notes "Windows x64 · macOS Apple silicon / Intel · Linux x64. 离线拼音方案，中文输入保留英文标点。需已有 Rime 客户端、朙月拼音词典源文件及 OpenCC。先运行 guide 和 check。工具未签名。 Offline Pinyin with ASCII punctuation. Requires an existing Rime client, Luna Pinyin source data and OpenCC. Start with guide and check. Unsigned binaries." \
+            "${files[@]}" SHA256SUMS.txt

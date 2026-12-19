@@ -51,7 +51,12 @@ fn directory(path: &Path) -> Result<PathBuf> {
             return Err(msg::PATH);
         }
     }
-    for part in path.ancestors() {
+    // Check parents first. Never follow an intermediate symlink to probe its contents.
+    let chain: Vec<_> = path.ancestors().collect();
+    if chain.len() < 2 || path.parent().is_none() {
+        return Err(msg::PATH);
+    }
+    for part in chain.into_iter().rev() {
         let m = fs::symlink_metadata(part).map_err(|_| msg::PATH)?;
         if !m.is_dir() || link(&m) {
             return Err(msg::PATH);
@@ -118,10 +123,117 @@ fn verify_dicts(value: &serde_json::Value, dir: &Path) -> Result<usize> {
     }
     Ok(count)
 }
-fn requirements(data: &Path) -> Result<()> {
-    for file in ["default.yaml", "luna_pinyin.dict.yaml"] {
-        regular(&data.join(file)).map_err(|_| msg::BASE)?;
+// The supported Luna source format has a small, flat YAML header ending
+// with "...". Do not guess the dependencies of other YAML variants.
+fn luna_uses_essay(path: &Path) -> Result<bool> {
+    use std::io::BufRead;
+    let size = regular(path).map_err(|_| msg::BASE)?;
+    let file = fs::File::open(path).map_err(|_| msg::BASE)?;
+    let mut reader = io::BufReader::new(file.take(64 * 1024));
+    let mut line = String::new();
+    let mut name = false;
+    let mut opened = false;
+    let mut preset = None;
+    let mut consumed = 0u64;
+    loop {
+        line.clear();
+        let n = reader.read_line(&mut line).map_err(|_| msg::HEADER)?;
+        if n == 0 {
+            return Err(msg::HEADER);
+        }
+        consumed += n as u64;
+        let raw = line
+            .trim_start_matches('\u{feff}')
+            .split('#')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        let scalar = |s: &str| s.trim().trim_matches(['\'', '"']).to_owned();
+        match raw {
+            "" => continue,
+            "---" if !opened => {
+                opened = true;
+                continue;
+            }
+            "..." if opened && name && consumed < size && line.ends_with('\n') => {
+                return Ok(preset.unwrap_or(false))
+            }
+            _ if !opened => return Err(msg::HEADER),
+            _ => {}
+        }
+        let (key, value) = raw.split_once(':').ok_or(msg::HEADER)?;
+        let value = scalar(value);
+        match scalar(key).as_str() {
+            "name" if !name && value == "luna_pinyin" => name = true,
+            "use_preset_vocabulary" if preset.is_none() => {
+                preset = Some(match value.to_ascii_lowercase().as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => return Err(msg::HEADER),
+                });
+            }
+            "version" | "sort" | "columns" | "encoder" | "encoder/rules" | "vocabulary"
+            | "max_phrase_length" | "min_phrase_weight"
+                if !value.is_empty() => {}
+            _ => return Err(msg::HEADER),
+        }
     }
+}
+fn essay_available(dir: &Path) -> bool {
+    use std::io::BufRead;
+    let path = dir.join("essay.txt");
+    if regular(&path).is_err() {
+        return false;
+    }
+    let Ok(f) = fs::File::open(path) else {
+        return false;
+    };
+    for line in io::BufReader::new(f.take(16384)).lines() {
+        let Ok(line) = line else { return false };
+        let row = line.trim_start_matches('\u{feff}').trim();
+        if row.is_empty() || row.starts_with('#') {
+            continue;
+        }
+        return row.split_once('\t').is_some_and(|(word, count)| {
+            !word.trim().is_empty() && count.trim().parse::<u64>().is_ok()
+        });
+    }
+    false
+}
+
+fn requirements(data: &Path, report: bool) -> Result<bool> {
+    let default = regular(&data.join("default.yaml")).is_ok();
+    let dictionary = luna_uses_essay(&data.join("luna_pinyin.dict.yaml"));
+    let essay = dictionary == Ok(true);
+    let frequencies = !essay || essay_available(data);
+    let converter = opencc(data);
+    if report {
+        for (name, ok) in [
+            ("default.yaml", default),
+            ("luna_pinyin.dict.yaml", dictionary.is_ok()),
+            ("opencc/t2s.json", converter.is_ok()),
+        ] {
+            println!("{}  {name}", if ok { msg::OK } else { msg::REVIEW });
+        }
+        if essay {
+            println!(
+                "{}  essay.txt",
+                if frequencies { msg::OK } else { msg::REVIEW }
+            );
+        }
+    }
+    if !default {
+        return Err(msg::BASE);
+    }
+    dictionary?;
+    if !frequencies {
+        return Err(msg::ESSAY);
+    }
+    converter?;
+    Ok(essay)
+}
+
+fn opencc(data: &Path) -> Result<()> {
     let dir = data.join("opencc");
     let m = fs::symlink_metadata(&dir).map_err(|_| msg::OPENCC)?;
     if !m.is_dir() || link(&m) {
@@ -129,9 +241,14 @@ fn requirements(data: &Path) -> Result<()> {
     }
     let bytes = bounded(&dir.join("t2s.json"), 65536).map_err(|_| msg::OPENCC)?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| msg::OPENCC)?;
-    if !value["conversion_chain"].is_array() || verify_dicts(&value["conversion_chain"], &dir)? == 0
-    {
+    let steps = value["conversion_chain"].as_array().ok_or(msg::OPENCC)?;
+    if steps.is_empty() {
         return Err(msg::OPENCC);
+    }
+    for step in steps {
+        if verify_dicts(&step["dict"], &dir)? == 0 {
+            return Err(msg::OPENCC);
+        }
     }
     verify_dicts(&value["segmentation"], &dir)?;
     Ok(())
@@ -145,7 +262,9 @@ fn apply(user: &Path, shared: &Path, install: bool) -> Result<&'static str> {
     if user.starts_with(&shared) || shared.starts_with(&user) {
         return Err(msg::USER);
     }
-    requirements(&shared)?;
+    if requirements(&shared, !install)? && exists(&user.join("essay.txt"))? {
+        return Err(msg::CUSTOM);
+    }
     let path = user.join(PROFILE);
     let local_opencc = user.join("opencc");
     if exists(&local_opencc)? {
@@ -202,10 +321,26 @@ fn rollback(user: &Path) -> Result<PathBuf> {
     let _kept = dir.keep();
     Ok(dest)
 }
+fn host() -> &'static str {
+    match env::consts::OS {
+        "windows" => msg::WINDOWS,
+        "macos" => msg::MACOS,
+        "linux" => msg::LINUX,
+        _ => msg::OTHER,
+    }
+}
+fn show_help() {
+    println!("{}\n{}\n{}", msg::VERSION, msg::HELP, host());
+}
 fn run(args: &[OsString]) -> Result<()> {
     match args {
-        [] => println!("{}", msg::HELP),
-        [flag] if flag == "--help" || flag == "-h" => println!("{}", msg::HELP),
+        [] => show_help(),
+        [flag] if flag == "--help" || flag == "-h" || flag == "guide" => show_help(),
+        [flag] if flag == "--version" || flag == "-V" => println!("{}", msg::VERSION),
+        [action, d, data] if action == "check" && d == "--shared" => {
+            requirements(&directory(Path::new(data))?, true)?;
+            println!("{}", msg::SHARED_OK);
+        }
         [action, u, user, d, data]
             if (action == "check" || action == "install") && u == "--user" && d == "--shared" =>
         {
@@ -213,6 +348,9 @@ fn run(args: &[OsString]) -> Result<()> {
                 "{}",
                 apply(Path::new(user), Path::new(data), action == "install")?
             );
+            if action == "install" {
+                println!("{}", host());
+            }
         }
         [action, u, user] if action == "rollback" && u == "--user" => {
             let backup = rollback(Path::new(user))?;

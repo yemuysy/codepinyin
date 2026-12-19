@@ -1,10 +1,16 @@
 [package]
 name = "codepinyin"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Offline profile installer and compatibility check for CodePinyin"
 license = "MIT"
 publish = false
+
+# Package and schema evolve independently. Keep 0.1.0 profiles eligible
+# for no-op installs and exact-match rollback.
+[package.metadata.profile]
+version = "0.1.0"
+sha256_lf = "939b68501b772404c91b449c8317defa7611c4c70fbf6e3352f6c007f36143fd"
 
 [dependencies]
 serde_json = "1"

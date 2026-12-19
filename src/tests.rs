@@ -8,8 +8,14 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
-        let user = root.path().join("词库 空间");
-        let shared = root.path().join("Weasel data");
+        // macOS can set TMPDIR under the /var symlink. Normalize only this
+        // test-owned root. User-supplied CLI paths keep all link checks.
+        #[cfg(unix)]
+        let base = fs::canonicalize(root.path()).unwrap();
+        #[cfg(not(unix))]
+        let base = root.path();
+        let user = base.join("词库 空间");
+        let shared = base.join("Weasel data");
         fs::create_dir(&user).unwrap();
         fs::create_dir_all(shared.join("opencc")).unwrap();
         for (name, data) in [
@@ -142,6 +148,16 @@ fn refuse_symbolic_links() {
 fn bilingual_help_and_messages() {
     for text in [
         msg::HELP,
+        msg::HEADER,
+        msg::ESSAY,
+        msg::VERSION,
+        msg::WINDOWS,
+        msg::MACOS,
+        msg::LINUX,
+        msg::OTHER,
+        msg::OK,
+        msg::REVIEW,
+        msg::SHARED_OK,
         msg::PATH,
         msg::USER,
         msg::IO,
@@ -157,4 +173,111 @@ fn bilingual_help_and_messages() {
         assert!(text.chars().any(|c| ('一'..='龥').contains(&c)));
         assert!(text.chars().any(|c| c.is_ascii_alphabetic()));
     }
+}
+
+#[test]
+fn guide_and_shared_probe_are_read_only() {
+    let f = Fixture::new();
+    for command in ["--version", "guide", "--help"] {
+        assert_eq!(run(&[command.into()]), Ok(()));
+    }
+    let probe = [
+        OsString::from("check"),
+        "--shared".into(),
+        f.shared.clone().into_os_string(),
+    ];
+    assert_eq!(run(&probe), Ok(()));
+    assert_eq!(
+        run(&["install".into(), probe[1].clone(), probe[2].clone()]),
+        Err(msg::HELP)
+    );
+    fs::remove_file(f.shared.join("default.yaml")).unwrap();
+    assert_eq!(run(&probe), Err(msg::BASE));
+    assert_eq!(fs::read_dir(&f.user).unwrap().count(), 0);
+    assert!(!f.shared.join(PROFILE).exists());
+}
+#[test]
+fn converter_requires_a_dictionary_in_every_step() {
+    let f = Fixture::new();
+    let config = f.shared.join("opencc/t2s.json");
+    for bad in [
+        r#"{"conversion_chain":[{"dict":{"file":"chars.txt"}},{}]}"#,
+        r#"{"conversion_chain":[{"file":"chars.txt"}]}"#,
+        r#"{"conversion_chain":[{"dict":{"file":"chars.txt"}}],"segmentation":{"dict":{"file":"../outside"}}}"#,
+    ] {
+        fs::write(&config, bad).unwrap();
+        assert_eq!(f.install(), Err(msg::OPENCC));
+        assert!(!f.user.join(PROFILE).exists());
+    }
+}
+#[test]
+fn portable_cli_recognizes_unmodified_010_profiles() {
+    let f = Fixture::new();
+    assert!(msg::VERSION.contains("Schema 0.1.0"));
+    assert!(include_str!("../codepinyin.schema.yaml").contains("version: \"0.1.0\""));
+    fs::write(f.user.join(PROFILE), INSTALLED).unwrap();
+    assert_eq!(apply(&f.user, &f.shared, false), Ok(msg::MATCH));
+    assert_eq!(f.install(), Ok(msg::MATCH));
+    assert_eq!(fs::read(rollback(&f.user).unwrap()).unwrap(), INSTALLED);
+}
+#[cfg(unix)]
+#[test]
+fn symlink_ancestor_never_bypasses_checks() {
+    let f = Fixture::new();
+    let alias = f.user.join("alias");
+    std::os::unix::fs::symlink(&f.shared, &alias).unwrap();
+    assert_eq!(directory(&alias.join("opencc")), Err(msg::PATH));
+    assert_eq!(
+        apply(&alias.join("opencc"), &f.shared, true),
+        Err(msg::PATH)
+    );
+    assert_eq!(directory(Path::new("/")), Err(msg::PATH));
+}
+
+fn synthetic_luna(f: &Fixture, options: &str) {
+    let header=format!("\u{feff}# example\r\n---\r\nname: \"luna_pinyin\"\r\nversion: 1\r\n{options}\r\n...\r\n你\tni\t1\r\n");
+    fs::write(f.shared.join("luna_pinyin.dict.yaml"), header).unwrap();
+}
+#[test]
+fn preset_requires_essay_only_when_enabled() {
+    for options in [
+        "",
+        "# use_preset_vocabulary: true",
+        "use_preset_vocabulary: false",
+    ] {
+        let f = Fixture::new();
+        synthetic_luna(&f, options);
+        assert_eq!(f.install(), Ok(msg::DONE));
+    }
+    let f = Fixture::new();
+    synthetic_luna(&f, "use_preset_vocabulary: true # standard Luna");
+    let path = f.shared.join("essay.txt");
+    assert_eq!(apply(&f.user, &f.shared, false), Err(msg::ESSAY));
+    assert_eq!(f.install(), Err(msg::ESSAY));
+    for text in ["", "# only comments", "bad format", "你好\twrong"] {
+        fs::write(&path, text).unwrap();
+        assert_eq!(f.install(), Err(msg::ESSAY));
+    }
+    assert_eq!(fs::read_dir(&f.user).unwrap().count(), 0);
+    fs::write(&path, "\u{feff}# synthetic\r\n你好\t32\r\n").unwrap();
+    assert_eq!(apply(&f.user, &f.shared, false), Ok(msg::READY));
+    assert_eq!(f.install(), Ok(msg::DONE));
+}
+#[test]
+fn malformed_or_ambiguous_headers_and_local_essay_stop_before_install() {
+    let f = Fixture::new();
+    for opts in [
+        "use_preset_vocabulary: maybe",
+        "use_preset_vocabulary: false\nuse_preset_vocabulary: true",
+        "import_tables: [unknown]",
+    ] {
+        synthetic_luna(&f, opts);
+        assert_eq!(f.install(), Err(msg::HEADER));
+    }
+    synthetic_luna(&f, "use_preset_vocabulary: true");
+    fs::write(f.shared.join("essay.txt"), "你好\t32\n").unwrap();
+    fs::write(f.user.join("essay.txt"), "keep").unwrap();
+    assert_eq!(f.install(), Err(msg::CUSTOM));
+    assert_eq!(fs::read(f.user.join("essay.txt")).unwrap(), b"keep");
+    assert!(!f.user.join(PROFILE).exists());
 }

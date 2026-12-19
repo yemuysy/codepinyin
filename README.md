@@ -1,42 +1,99 @@
 # CodePinyin · 开发者拼音
 
-**输入中文，保留英文符号。** 在中文注释里输入 `nihao,ceshi();`，目标输出为 `你好,测试();`。需要写文章时，在 Rime 方案菜单切换到写作模式即可。中文候选和标点风格分别控制。
+**中文输入，英文标点。** 输入中文注释时保留半角英文符号，需要中文标点时切到「写作」。工具 0.1.1 沿用方案 0.1.0。已在用的原方案无需重装。
 
-**Type Chinese with ASCII punctuation.** Enter `nihao,ceshi();` in a comment to get `你好,测试();`. Select Prose in the Rime menu for Chinese punctuation. Language and punctuation are separate controls.
+**Type Chinese with ASCII punctuation.** Switch to Prose for Chinese punctuation. Utility 0.1.1 keeps profile 0.1.0. Existing users can keep their current profile.
 
-CodePinyin 是独立 Rime 方案，含按需执行的离线检查工具，优先支持 Windows x64 [小狼毫](https://github.com/rime/weasel)。引擎、系统输入法和词库由本机现有安装提供。当前版本未签名。只在你信任的来源获取，并先在隔离账户试用。
+```text
+开发 / Code     nihao,ceshi.     你好,测试.
+写作 / Prose    nihao,ceshi.     你好，测试。
+英文 / English  nihao,ceshi.     nihao,ceshi.
+```
 
-This standalone Rime profile includes an on-demand offline utility for Windows x64 [Weasel](https://github.com/rime/weasel). It requires an existing client, engine and local data. This build is unsigned. Use a trusted source and try an isolated account first.
+以上是候选示例，实际结果取决于现有词典。CodePinyin 是独立的 Rime 方案和按需运行的命令行工具。需要现成的 Rime 客户端、[朙月拼音](https://github.com/rime/rime-luna-pinyin)词典源文件和 OpenCC。包内不含输入法引擎或第三方词典。
 
-## 安装与启用 / Installation and activation
+Examples assume matching candidates in your dictionary. This standalone Rime profile and on-demand utility require an existing Rime client, the [Luna Pinyin](https://github.com/rime/rime-luna-pinyin) source dictionary and local OpenCC data. The archive contains no input engine or third-party dictionaries.
 
-1. 准备现有的小狼毫。通过其菜单打开**用户文件夹**，再找到小狼毫安装目录下的 **data** 文件夹。后者需提供 `default.yaml`、[朙月拼音](https://github.com/rime/rime-luna-pinyin) 的 `luna_pinyin.dict.yaml`、`opencc/t2s.json` 及其引用的转换文件。只有预编译词表时检查会停止。无需下载其他词库。
-2. 记录原来的输入方案和勾选顺序，备份自己的配置。解压后在该目录打开 PowerShell。把下面两行示例路径换成你核对过的实际绝对路径。先执行 check，检查通过再执行 install。两目录均须已存在，不能相互嵌套。遇到同名个人文件或局部词库覆盖请停止并检查，勿删个人词库。
-3. 打开小狼毫的「输入法设定」，保留原有勾选，另勾选「CodePinyin · 开发者拼音」，再重新部署。用你原有的 Rime 方案菜单选择 CodePinyin。默认快捷键通常为 F4 或 Ctrl 加反引号。启用或重新部署前请结束未完成的输入。若缺少入口，参阅 [Rime 定制指南](https://github.com/rime/home/wiki/CustomizationGuide)，不要覆盖现有配置。
-4. 也可仅手动放置 `codepinyin.schema.yaml`。确认为新文件后复制到用户文件夹，按第 3 步启用。请在手动和工具两种方式中任选一种。手动安装的文件由你手动移出。
+## 选择压缩包 / Choose your ZIP
 
-1. Locate Weasel's existing user folder and its separate shared data directory. The shared folder must contain default.yaml, the Luna Pinyin source dictionary, and the local OpenCC t2s.json and referenced files. Compiled-only dictionaries do not pass the check.
-2. Record the original profile selection and back up your settings. Extract the ZIP, launch PowerShell in that folder, replace both example paths below, run check first and only then install. Use separate existing local folders. Resolve conflicts manually without deleting personal dictionaries.
-3. Keep existing profiles selected in Weasel settings, enable CodePinyin and redeploy. Select it in the Rime menu, usually F4 or Ctrl plus grave accent. Finish any pending input first. Follow the [Rime customization guide](https://github.com/rime/home/wiki/CustomizationGuide) if necessary.
-4. Alternatively, manually copy only codepinyin.schema.yaml if its name is unused and follow step 3. Use one installation method. A manual copy needs manual removal.
+从 [Releases](https://github.com/yemuysy/codepinyin/releases) 选择对应系统和处理器的压缩包。先用同一版本的 `SHA256SUMS.txt` 核对下载。工具未签名或公证。建议先在隔离账户试用，遵循系统安全提示。
+
+Choose a build for your OS and CPU from [Releases](https://github.com/yemuysy/codepinyin/releases). Check the ZIP against that release’s `SHA256SUMS.txt`. Builds are unsigned and not notarized. Follow system warnings and try an isolated account first.
+
+| 系统与包名后缀 / Platform | 宿主客户端及限制 / Client and limitations |
+|---|---|
+| Windows x64 · `windows-x64` | [小狼毫 Weasel](https://github.com/rime/weasel) 菜单中的用户文件夹与安装目录下的 `data`。Select Weasel’s user folder and the installation’s data folder. |
+| macOS Apple silicon · `macos-arm64` 或 Intel · `macos-x64` | [鼠须管 Squirrel](https://github.com/rime/squirrel) 用户资料与安装包内实际共享资料路径。核对路径中的链接。Verify Squirrel’s physical user and shared resource directories. |
+| Linux x64 · `linux-x64` | [Fcitx 5 Rime](https://github.com/fcitx/fcitx5-rime) 或 [IBus Rime](https://github.com/rime/ibus-rime)。各客户端的用户目录不同。拆分包、沙盒或旧版系统库可能不兼容。Paths differ by client. Split packages, sandboxes or older system libraries may be incompatible. |
+
+手机不能运行这些桌面工具。系统宿主的目录、候选界面和启用方式各有差异。原生打包测试使用合成资料，真实输入体验仍需在对应客户端核对。
+
+These are desktop packages. They do not install mobile keyboards. Profile selection, candidate display and data locations depend on the host. Native package tests use fixtures. Confirm actual typing in your own client.
+
+## 先做只读检查 / Start with a read-only check
+
+解压后在该目录打开终端。路径仅作示例，请换成你核对过的已有本地绝对路径。先用 `guide` 看平台提示，再执行 `check --shared`。只检查共享目录时不需要提供用户路径。两次检查都不写文件。
+
+Extract the ZIP and open a terminal there. Replace the example paths below with existing local absolute paths you have verified. Run `guide`, then check shared resources on their own. Neither check writes any files.
+
+**Windows · PowerShell**
 
 ```powershell
+.\codepinyin.exe guide
+$DataDir = 'D:\Example\Weasel\data'
+.\codepinyin.exe check --shared $DataDir
 $UserDir = 'D:\Example\RimeUser'
-$SharedDir = 'D:\Example\Weasel\data'
-.\codepinyin.exe check --user $UserDir --shared $SharedDir
+.\codepinyin.exe check --user $UserDir --shared $DataDir
 ```
 
-检查通过后单独运行 / Run separately after a successful check
+**macOS / Linux · Terminal**
+
+```sh
+./codepinyin guide
+DataDir='/example/RimeData'
+./codepinyin check --shared "$DataDir"
+UserDir='/example/RimeUser'
+./codepinyin check --user "$UserDir" --shared "$DataDir"
+```
+
+```text
+[通过 / OK]  default.yaml
+[通过 / OK]  luna_pinyin.dict.yaml
+[通过 / OK]  opencc/t2s.json
+```
+
+- 如果 `luna_pinyin.dict.yaml` 声明 `use_preset_vocabulary: true`，还会检查同目录的 `essay.txt`。缺失词频表会影响候选排序。工具检查标准词典头和词频表示例行，无法验证整个词库。该选项为 false 或未声明时不强制要求词频表。
+- 共享目录需要这三个文件及转换表引用的非空本地文件。只有编译词典、拆开的 OpenCC 或链接文件可能无法通过。请核对客户端自带的资料，不要删除已有词库或改写共享文件。
+- 用户和共享资料目录不能相同、互相嵌套或经过链接。macOS 的 `/var` 等路径可能是链接。请先确认实际目录。存在同名或自定义配置冲突时，工具会停止。
+- 预检只检查文件、引用和已知冲突，无法保证词库内容、目录写权限、客户端版本或部署结果。若已有完全相同的工具安装文件，不会重复写入。
+
+When the Luna dictionary declares `use_preset_vocabulary: true`, its folder also needs `essay.txt`. Missing frequency data can distort candidates. The check examines the standard dictionary header and samples the first frequency row. It does not validate every entry. A false or absent flag does not require this table.
+
+Shared data needs the three files above and all referenced nonempty local conversion files. Compiled-only dictionaries, split OpenCC directories or links can fail validation. Confirm the client’s data layout. Preserve existing dictionaries and shared files. Use distinct, non-nested paths without symlinks. macOS may alias paths such as `/var`. Confirm the physical locations. Preflight detects file and configuration conflicts but cannot prove dictionary correctness, write access or successful deployment. Matching installer-owned profiles remain unchanged.
+
+## 安装和启用 / Install and activate
+
+仅在完整检查通过后单独执行。先备份现有配置，记录已选方案。工具只新增 `codepinyin.schema.yaml`。不会改写 `default.custom.yaml`、用户词库、系统输入源或快捷键。
+
+Back up your configuration and note your current selection. Run the matching command only after the full check succeeds. It adds only `codepinyin.schema.yaml`. Existing patches, personal dictionaries, OS input sources and shortcuts remain intact.
 
 ```powershell
-.\codepinyin.exe install --user $UserDir --shared $SharedDir
+.\codepinyin.exe install --user $UserDir --shared $DataDir
 ```
 
-**检查范围**　check 只读，核对路径、冲突、基础文件是否存在且非空、OpenCC 转换配置及引用文件。它无法保证词典内容正确、客户端版本兼容或部署成功。install 仅新增本工具内嵌的独立方案，遇到相同版本不重复写入。工具不改 default.custom.yaml、weasel.custom.yaml、用户词库、系统输入源或热键。手动确认启用后，Rime 客户端会按自身机制保存方案选择和编译缓存。
+```sh
+./codepinyin install --user "$UserDir" --shared "$DataDir"
+```
 
-**Check coverage**　The utility checks paths, naming conflicts, required nonempty files and referenced OpenCC dictionaries. It cannot prove dictionary correctness, client compatibility or successful deployment. Install only adds the built-in schema without overwriting existing files. It leaves custom settings, dictionaries, OS defaults and shortcuts untouched. The Rime client may store your explicit selections and compiled caches.
+**最后在宿主启用。** 小狼毫中打开「输入法设定」，保留原有方案并勾选「CodePinyin · 开发者拼音」。鼠须管或 Linux 客户端中将 `codepinyin` 加入已有方案列表。若客户端无选择界面，请参照 [Rime 定制指南](https://github.com/rime/home/wiki/CustomizationGuide) 合并配置并保留其他方案。结束当前输入，重新部署，在 Rime 方案菜单中选择 CodePinyin。
+
+**Enable it in the host.** In Weasel settings select CodePinyin while keeping previous profiles. For Squirrel or Linux clients add `codepinyin` to the existing schema list. If the client lacks a picker, consult the [Rime customization guide](https://github.com/rime/home/wiki/CustomizationGuide) and merge with your existing choices. Finish any active composition, redeploy and select CodePinyin in the Rime schema menu.
 
 ## 使用和偏好 / Usage and preferences
+
+若宿主折叠了选项，打开 Rime 方案菜单（常见为 F4），再选「中／开／半／简」一类的组合项，展开后选择写作或开发。实际快捷键与文字以宿主为准。
+
+If options are collapsed, open the Rime menu (often F4) and expand the combined state entry, such as “中／开／半／简”, to select Prose or Code. The menu labels and shortcut depend on the host.
 
 | 操作 / Action | 结果 / Result |
 |---|---|
@@ -54,53 +111,44 @@ No hooks or global shortcuts are added. Existing OS, host and Rime rules can int
 
 ## 回退 / Rollback
 
-先切回原输入法。在小狼毫中只取消勾选 CodePinyin 并保留原有方案。使用工具安装且文件未编辑时，执行以下命令将该文件移入用户目录下的新备份文件夹，文件名为 profile.disabled。手动安装、内容变动或不同版本时，工具拒绝移除。请先自行核对，保留改动并仅移出属于本方案的文件。最后重新部署。不要删除整个 Rime 目录、build、用户词库或原有 custom 文件。
+先切回原方案，在客户端取消启用 CodePinyin。回退只移动本工具安装且内容未变的文件，保留一份 `codepinyin-backup-*/profile.disabled`。手动放置或已修改的文件需要自行核对，不会自动删除。最后重新部署。不要删除整个 Rime 目录或用户词库。
 
-Return to the original keyboard, deselect only CodePinyin and retain other profiles. For an unchanged tool-installed profile, run the command below. It moves the file into a fresh backup folder as profile.disabled. Manual copies, edited files and other versions are protected. Review any changes and move only the relevant file yourself if needed. Redeploy. Preserve the Rime folder, build cache, personal dictionaries and custom settings.
+Switch to the previous profile and deselect CodePinyin in the client. Rollback moves only an unchanged, installer-owned file into a new `codepinyin-backup-*/profile.disabled`. Manual or edited profiles require review. Preserve personal data and redeploy afterward.
 
 ```powershell
 .\codepinyin.exe rollback --user $UserDir
 ```
 
-## 隐私、测试和授权 / Privacy, tests and licensing
+```sh
+./codepinyin rollback --user "$UserDir"
+```
 
-- 程序只在调用时运行，方案关闭个人词库学习，不读剪贴板，不包含网络、脚本或后台组件。宿主输入法自身的同步、记忆和日志需另行确认。The utility exits after each command. The schema disables personal dictionary learning. No clipboard, script, network or resident component is added. Review the host client's own settings separately.
-- 隔离验证覆盖 Windows x64 工具及 Ubuntu librime 1.10.0 合成词表。实际小狼毫、真实基础词典、复杂应用快捷键、上屏时延、长期常驻、macOS 和 Linux 桌面尚未验证。Windows CLI and Ubuntu engine tests use fixtures only. Actual Weasel, real vocabulary, app compatibility, presentation latency, sustained memory and other desktop clients remain unverified.
-- 原创代码及配置按 MIT 授权。压缩包提供 Rust 依赖声明，未含 Rime、OpenCC 或第三方词库。这些组件保留各自许可。Original code and schema use MIT. The archive includes Rust notices. Rime, OpenCC and third-party dictionaries retain their own licenses and are not bundled.
-- 源码验证 / Source checks · `cargo test --locked` and `cargo clippy --locked --all-targets -- -D warnings`. 在已有 librime 1.10.0 开发库的 Ubuntu x64 上，可从仓库根目录用下面命令在临时目录验证合成数据。Run in a disposable Linux directory with a compatible existing librime 1.10.0 development library. Test fixtures are excluded from the install ZIP.
+## 隐私与许可 / Privacy and licensing
 
-```bash
+工具按需退出，不自动查找目录、不注册输入法、不读取剪贴板、不连接网络。方案关闭个人词库学习。客户端自身的同步、记忆和日志请另行确认。原始代码和方案采用 MIT。每个包内 `THIRD-PARTY.txt` 提供 Rust 依赖声明。Rime、OpenCC 和词库保留各自许可。
+
+The utility exits after every command. It does not scan for profiles, register input methods, read the clipboard or connect to a network. Profile learning is disabled. Check host sync, learning and logging settings separately. Original code and profile use MIT. See `THIRD-PARTY.txt` for Rust dependency notices. External clients, OpenCC and dictionaries keep their own licenses.
+
+## 开发和验收 / Development and checks
+
+每次推送分支以及提交合并请求时，四个原生平台分别运行单测、打包和临时目录验收。仅推送匹配版本的正式标签（如 `v0.1.1`）会发布四个 ZIP 和一份 SHA256SUMS.txt。工具与方案分别记录版本，打包前核对方案摘要。
+
+Every branch push and pull request runs native tests, packaging and isolated smoke tests on the four targets. Only a matching stable tag push such as `v0.1.1` can publish four ZIPs and a single SHA256SUMS.txt. The utility and schema are versioned separately. Packaging checks the schema digest.
+
+```sh
+# Linux x64 示例 / Linux x64 example
+cargo test --locked --release --target x86_64-unknown-linux-gnu
+cargo build --locked --release --target x86_64-unknown-linux-gnu --bin codepinyin
+python3 scripts/package.py dist --target x86_64-unknown-linux-gnu --sums
+python3 scripts/smoke.py dist
+```
+
+其他平台请替换目标并为每个包使用独立输出目录。Use a clean folder per target. Other targets are `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc` and local Windows GNU cross-builds with `x86_64-pc-windows-gnu`. Windows 上使用 `python`。Use `python` on Windows.
+
+Ubuntu x64 已有兼容 librime 1.10.0 开发库时，可用手写样例做隔离引擎测试。The optional synthetic engine test needs a compatible librime 1.10.0 development library on Ubuntu x64.
+
+```sh
 lab=$(mktemp -d)
 rustc --edition 2021 -O scripts/engine.rs -o "$lab/engine"
 (cd "$lab" && ./engine 100000)
 ```
-
-## 合成示例 / Illustrated command-line example
-
-仅展示命令效果。所有路径由操作者明确指定，执行检查不会启用输入法。These examples use synthetic paths. Checking alone never enables the profile.
-
-```text
-> codepinyin.exe check --user D:\Example\RimeUser --shared D:\Example\Weasel\data
-依赖文件可用，未安装。完整部署仍需客户端验证。 / Required files present. No installation performed. Verify deployment in the client.
-
-> codepinyin.exe install --user D:\Example\RimeUser --shared D:\Example\Weasel\data
-已新增 CodePinyin。请在小狼毫「输入法设定」中保留原方案、勾选 CodePinyin 并重新部署。 / Added CodePinyin. Keep your original profiles, select CodePinyin in Weasel settings, then redeploy.
-
-开发 / Code    nihao,ceshi.    你好,测试.
-写作 / Prose   nihao,ceshi.    你好，测试。
-英文 / EN      nihao,ceshi.    nihao,ceshi.
-```
-
-## 开发者构建 / Developer build
-
-CI 使用 Windows x64 MSVC。仅推送与包版本一致的正式标签（例如 v0.1.0）触发正式发布。产物为单一 ZIP 和 SHA256SUMS.txt。合成测试不安装或切换系统输入法。
-
-CI targets Windows x64 MSVC. Only a matching stable tag push can publish a release with one ZIP and SHA256SUMS.txt. Tests use synthetic folders and never register an IME.
-
-```powershell
-cargo test --locked --release --target x86_64-pc-windows-msvc
-cargo build --locked --release --target x86_64-pc-windows-msvc --bin codepinyin
-python scripts/package.py dist --target x86_64-pc-windows-msvc --sums
-```
-
-在 WSL 安装了 Rust Windows GNU 交叉工具链时，用 x86_64-pc-windows-gnu 替换上面的构建和打包目标。Windows 程序请在 Windows 运行。For WSL cross-builds, use x86_64-pc-windows-gnu for the build and packaging commands with an existing GNU toolchain. Run the Windows executable on Windows.
