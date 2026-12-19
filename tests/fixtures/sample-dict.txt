@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT
+# Handwritten synthetic sample, not a general dictionary.
+# 手写合成样例，仅供功能測試。
+---
+name: luna_pinyin
+version: "0.1.0"
+sort: by_weight
+...
+你	ni	1000
+擬	ni	500
+泥	ni	200
+妮	ni	180
+尼	ni	160
+逆	ni	140
+匿	ni	120
+好	hao	1000
+号	hao	100
+你好	ni hao	2000
+中	zhong	1000
+文	wen	1000
+中文	zhong wen	2000
+測	ce	1000
+試	shi	1000
+測試	ce shi	2000
+代	dai	1000
+碼	ma	1000
+代碼	dai ma	2000
+西	xi	1000
+安	an	1000
+西安	xi an	2000
+先	xian	3000

@@ -1,0 +1,8 @@
+/target/
+/dist/
+/work/
+/session-*/
+*.userdb
+*.userdb.*
+*.custom.yaml
+/release/

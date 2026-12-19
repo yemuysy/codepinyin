@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: MIT
+# Isolated harness only. Never replace a personal default.yaml.
+# 只供隔离测试。请勿用此文件替换个人 default.yaml。
+config_version: "2026.12.19"
+schema_list:
+  - schema: codepinyin
+switcher:
+  hotkeys: [F4]

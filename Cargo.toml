@@ -1,0 +1,15 @@
+[package]
+name = "codepinyin"
+version = "0.1.0"
+edition = "2021"
+description = "Offline profile installer and compatibility check for CodePinyin"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[profile.release]
+strip = true
+opt-level = "s"
