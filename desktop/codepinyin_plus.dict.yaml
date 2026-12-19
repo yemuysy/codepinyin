@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: MIT
+# CodePinyin · 本地扩展词表 / Local vocabulary extension
+# 本地导入朙月拼音，基础词表另行提供。 / Import the separately installed Luna table.
+---
+name: codepinyin_plus
+version: "1.0"
+sort: by_weight
+use_preset_vocabulary: true
+import_tables: [luna_pinyin]
+...
+
+絕區零	jue qu ling	1
+原神	yuan shen	1
+星穹鐵道	xing qiong tie dao	1
+崩壞星穹鐵道	beng huai xing qiong tie dao	1
+黑神話悟空	hei shen hua wu kong	1
+鳴潮	ming chao	1
+明日方舟	ming ri fang zhou	1
+永劫無間	yong jie wu jian	1
+王者榮耀	wang zhe rong yao	1
+英雄聯盟	ying xiong lian meng	1
+編譯器	bian yi qi	1
+代碼補全	dai ma bu quan	1
+開源軟件	kai yuan ruan jian	1
+命令行	ming ling hang	1
+版本控制	ban ben kong zhi	1
+代碼審查	dai ma shen cha	1
+容器化	rong qi hua	1
+單元測試	dan yuan ce shi	1
+跨平臺	kua ping tai	1
+離線模式	li xian mo shi	1
+人工智能	ren gong zhi neng	1
+大語言模型	da yu yan mo xing	1
+生成式人工智能	sheng cheng shi ren gong zhi neng	1
+本地模型	ben di mo xing	1
+智能助手	zhi neng zhu shou	1
+大模型	da mo xing	1
+短視頻	duan shi pin	1
+直播間	zhi bo jian	1
+熱搜	re sou	1
+雲端同步	yun duan tong bu	1

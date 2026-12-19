@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CodePinyin</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="messages.js" defer></script>
+    <script src="words.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <aside>
+      <header>
+        <img src="mark.svg" width="37" height="37" alt="" /><strong
+          >CodePinyin</strong
+        >
+      </header>
+      <nav>
+        <button id="toType" aria-current="page" aria-controls="type">
+          <svg viewBox="0 0 24 24">
+            <rect x="2" y="5" width="20" height="14" rx="3" />
+            <path
+              d="M5.7 9h.1m3 0h.1m3 0h.1m3 0h.1m3 0h.1M6 12h.1m3 0h.1m3 0h.1m3 0h.1m3 0h.1M9 15h6"
+            />
+          </svg>
+          <span data-i="type"></span>
+        </button>
+        <button id="toWords" aria-controls="words">
+          <svg viewBox="0 0 24 24">
+            <path
+              d="M12 6q-4-3-10-1v14q5-2 10 1 5-3 10-1V5q-6-2-10 1v14"
+            /></svg
+          ><span data-i="words"></span>
+        </button>
+      </nav>
+      <button id="options" aria-haspopup="dialog" aria-keyshortcuts="Control+,">
+        <svg viewBox="0 0 24 24">
+          <path
+            d="M9.5 3.2v-1h5l.7 2.5 2 .9 2.2-1.1 2.4 4.1-2 1.9v2.9l2 1.9-2.4 4.1-2.6-1.1-1.8 1.1-.6 2.4h-4.8L9 19.3l-2-1L4.5 19.4l-2.3-4.1 2-1.9v-2.9l-2-1.9 2.4-4.1 2.3 1.1 2-.9z"
+          />
+          <circle cx="12" cy="12" r="3.5" />
+        </svg>
+        <span data-i="settings"></span><kbd>Ctrl ,</kbd>
+      </button>
+    </aside>
+    <main>
+      <section id="type">
+        <div class="bar">
+          <h1 data-i="type"></h1>
+          <span class="status" id="status" role="status"></span>
+        </div>
+        <div class="toolbar">
+          <fieldset id="modes">
+            <legend class="sr" data-i="punctuation"></legend>
+            <label
+              ><input type="radio" name="mode" value="code" checked /><span
+                data-i="code"
+              ></span
+            ></label>
+            <label
+              ><input type="radio" name="mode" value="prose" /><span
+                data-i="prose"
+              ></span
+            ></label>
+          </fieldset>
+          <span id="punct"></span
+          ><button
+            id="script"
+            aria-keyshortcuts="Shift"
+            aria-pressed="false"
+          ></button>
+        </div>
+        <div id="problem" role="alert" hidden>
+          <span></span> <button id="retry" data-i="retry"></button>
+        </div>
+        <div id="editorBox">
+          <textarea
+            dir="auto"
+            autocomplete="off"
+            id="editor"
+            spellcheck="false"
+            autocapitalize="off"
+            autocorrect="off"
+            maxlength="4096"
+            aria-describedby="tip"
+            aria-controls="candidates"
+            disabled
+          ></textarea>
+          <div id="composition" hidden popover="manual">
+            <div class="pre">
+              <span id="preedit"></span>
+              <div>
+                <button id="prev" aria-keyshortcuts="PageUp">‹</button
+                ><button id="next" aria-keyshortcuts="PageDown">›</button>
+              </div>
+            </div>
+            <div id="candidates" role="group"></div>
+          </div>
+        </div>
+        <div class="caption">
+          <span id="tip"></span><span id="length"></span>
+        </div>
+        <div class="examples">
+          <h2 data-i="examples"></h2>
+          <div id="examples"></div>
+        </div>
+      </section>
+      <section id="words" hidden>
+        <div class="bar">
+          <h1 data-i="words"></h1>
+          <span id="count" role="status"></span>
+        </div>
+        <input id="query" type="search" autocomplete="off" spellcheck="false" />
+        <p id="tableHint" data-i="tableHint"></p>
+        <div id="rows"></div>
+        <p hidden id="empty" data-i="empty"></p>
+      </section>
+    </main>
+    <dialog aria-labelledby="heading">
+      <form method="dialog">
+        <h2 id="heading" data-i="heading"></h2>
+        <div class="setting">
+          <label for="language" data-i="language"></label>
+          <select id="language">
+            <option value="system" data-i="system"></option>
+            <option value="zh">简体中文</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+        <div class="setting">
+          <label for="size" data-i="size"></label>
+          <select id="size">
+            <option value="normal" data-i="normal"></option>
+            <option value="big" data-i="big"></option>
+            <option value="largest" data-i="largest"></option>
+          </select>
+        </div>
+        <p class="sub" data-i="privacy"></p>
+        <p id="saveError" role="alert" hidden data-i="saveError"></p>
+        <footer><button id="done" data-i="done"></button></footer>
+      </form>
+    </dialog>
+    <span id="announce" role="status" class="sr"></span>
+  </body>
+</html>

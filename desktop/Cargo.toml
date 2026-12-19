@@ -1,0 +1,26 @@
+[package]
+name = "codepinyin-desktop"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "CodePinyin local composition and settings"
+
+[dependencies]
+codepinyin-engine = { path = "../crates/engine", features = ["librime"] }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["sync"] }
+tauri = { version = "2", features = ["custom-protocol"] }
+sha2 = "0.11.3"
+tempfile = "3"
+
+[build-dependencies]
+tauri-build = { version = "2" }
+
+[profile.release]
+strip = true
+opt-level = 2
+
+[[bin]]
+name = "CodePinyin"
+path = "src/main.rs"

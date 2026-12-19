@@ -6,3 +6,12 @@
 *.userdb.*
 *.custom.yaml
 /release/
+
+/desktop/target/
+/desktop/gen/
+/desktop/work/
+/crates/*/target/
+/desktop/layout.json
+/desktop/screens/*
+!/desktop/screens/zh-CN.png
+!/desktop/screens/en.png

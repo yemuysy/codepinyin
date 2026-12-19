@@ -56,6 +56,15 @@ jobs:
       - run: rustfmt --edition 2021 --check scripts/engine.rs
       - run: cargo clippy --locked --target "$TARGET" --all-targets -- -D warnings
       - run: cargo test --locked --release --target "$TARGET"
+      - name: Test the offline adapters / 验证离线适配层
+        run: |
+          for manifest in crates/{engine,windows-tsf}/Cargo.toml; do
+            cargo fmt --manifest-path "$manifest" --all --check
+            cargo clippy --manifest-path "$manifest" --locked --target "$TARGET" --all-targets -- -D warnings
+            cargo test --manifest-path "$manifest" --locked --release --target "$TARGET"
+          done
+          node --check desktop/ui/app.js
+          node desktop/tests/strings.cjs
       - run: cargo build --locked --release --target "$TARGET" --bin codepinyin
       - name: Package and check the tag / 打包并核对版本
         run: |

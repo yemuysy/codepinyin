@@ -1,5 +1,9 @@
 # CodePinyin · 开发者拼音
 
+**开发分支**　[独立试打窗口](desktop/README.md)在应用内使用 librime，提供新词和双语设置，无需小狼毫。尚未注册系统输入法。下文介绍的是已经发布的独立配置工具。
+
+**Development branch** · The [standalone typing lab](desktop/README.md) uses librime in its own window, with preset terms and bilingual settings. It requires no Weasel installation. System keyboard integration is pending. The remainder of this page describes the released profile utility.
+
 **中文输入，英文标点。** 输入中文注释时保留半角英文符号，需要中文标点时切到「写作」。工具 0.1.1 沿用方案 0.1.0。已在用的原方案无需重装。
 
 **Type Chinese with ASCII punctuation.** Switch to Prose for Chinese punctuation. Utility 0.1.1 keeps profile 0.1.0. Existing users can keep their current profile.

@@ -1,0 +1,103 @@
+// 文案集中管理 / Shared interface strings. Keep placeholders identical.
+const messages = {
+  pinyin: ["拼音", "Pinyin"],
+  latin: ["英文", "English"],
+  switch: [
+    "轻按 Shift 切换中英文",
+    "Tap Shift to switch between Chinese and English",
+  ],
+  englishHint: [
+    "输入英文、变量或路径。按 Shift 返回拼音。",
+    "Enter names or paths. Press Shift to resume Pinyin.",
+  ],
+  latinExample: ["输入英文或路径", "Enter English text or a path"],
+  type: ["拼音试打", "Try Pinyin"],
+  words: ["新词表", "Vocabulary"],
+  settings: ["设置…", "Settings…"],
+  heading: ["CodePinyin 设置", "CodePinyin Settings"],
+  punctuation: ["标点模式", "Punctuation mode"],
+  code: ["开发", "Code"],
+  prose: ["写作", "Prose"],
+  codeHint: ["英文标点   , . ( )", "ASCII punctuation   , . ( )"],
+  proseHint: ["中文标点   ，。 （ ）", "Chinese punctuation   ，。 （ ）"],
+  language: ["语言", "Language"],
+  system: ["跟随系统", "System default"],
+  size: ["候选字大小", "Candidate size"],
+  normal: ["标准", "Standard"],
+  big: ["较大", "Large"],
+  largest: ["特大", "Extra large"],
+  done: ["完成", "Done"],
+  retry: ["重试", "Try again"],
+  privacy: [
+    "只在本窗口试打。输入内容不会保存或上传，个人词库学习已关闭。",
+    "Typing stays in this window. Your text is neither saved nor sent. Personal learning is off.",
+  ],
+  saveError: [
+    "无法保存设置。本次更改已撤销，请检查本机存储权限。",
+    "Couldn’t save this preference. The change was undone. Check local storage permissions.",
+  ],
+  starting: ["正在准备本机词库…", "Preparing vocabulary…"],
+  ready: ["离线就绪", "Ready offline"],
+  unavailable: ["引擎不可用", "Engine unavailable"],
+  assets: [
+    "未找到所需的本地引擎或词典。请检查程序目录中的 runtime 文件夹。",
+    "Check the runtime folder next to the app for the required engine and dictionaries.",
+  ],
+  damaged: [
+    "词库缓存校验失败。关闭试打窗口，按说明将当前 cp-cache 文件夹移到其他位置，再重新打开以重建。",
+    "Cache verification failed. Close this window, move the current cp-cache folder aside as documented, then reopen to rebuild.",
+  ],
+  cache: [
+    "无法使用词库缓存。请关闭其他试打窗口，检查缓存目录后重试。",
+    "Close other typing windows and check the vocabulary cache before retrying.",
+  ],
+  compile: [
+    "词库编译失败。请核对语言资料和磁盘空间后重试。",
+    "Compilation failed. Check language files and free disk space, then retry.",
+  ],
+  stopped: ["引擎已停止", "Engine stopped"],
+  restart: [
+    "引擎已停止。请先复制需要保留的文字，然后关闭并重新打开试打窗口。",
+    "The engine stopped. Copy any text you need before closing and reopening the typing window.",
+  ],
+  failed: [
+    "输入引擎未能响应。请重新打开试打窗口。",
+    "The input engine stopped responding. Reopen the typing window.",
+  ],
+  busy: [
+    "输入队列已满。请稍候再试。",
+    "The input queue is full. Please try again shortly.",
+  ],
+  full: ["已达到本次试打的字数上限。", "The typing area is full."],
+  editor: ["试打区", "Typing area"],
+  placeholder: [
+    "切换到英文键盘，试试输入 juequling",
+    "Use an English keyboard and type juequling",
+  ],
+  hint: [
+    "仅在此处生效。试打内容不会保存。",
+    "Only active here. Your text isn’t saved.",
+  ],
+  choosing: [
+    "空格选首词，数字选词，Esc 取消",
+    "Space for the first choice, numbers to select, Esc to cancel",
+  ],
+  candidates: ["候选词", "Candidates"],
+  prev: ["上一页", "Previous page"],
+  next: ["下一页", "Next page"],
+  examples: ["试试这些词", "Try a word"],
+  query: ["搜索新词或拼音", "Search words or Pinyin"],
+  empty: ["试试其他词语或拼音。", "Try another word or spelling."],
+  tableHint: [
+    "选择一个词，查看它的拼音和候选顺序。",
+    "Choose a word to try its spelling and see the candidate order.",
+  ],
+  try: ["试打 {term}", "Try {term}"],
+  count: ["{n} 个词", "{n} words"],
+  length: ["{n} 字", "{n} chars"],
+  selected: ["当前候选", "Current candidate"],
+  active: [
+    "请先选词或按 Esc 取消。",
+    "Select a word or press Esc to cancel first.",
+  ],
+};

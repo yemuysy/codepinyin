@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: MIT
+# CodePinyin · 专用试打配置 / Dedicated composition profile
+config_version: "1.0"
+schema_list:
+  - schema: codepinyin

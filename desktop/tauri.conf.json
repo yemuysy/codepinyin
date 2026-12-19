@@ -1,0 +1,8 @@
+{
+  "productName":"CodePinyin","version":"0.2.0","identifier":"io.github.yemuysy.codepinyin",
+  "build":{"frontendDist":"ui"},
+  "app":{"windows":[{"title":"CodePinyin","width":930,"height":640,"minWidth":540,"minHeight":420,"center":true,"dragDropEnabled":false}],
+    "security":{"csp":"default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"},
+    "withGlobalTauri":true},
+  "bundle":{"active":false,"icon":["icons/icon.png","icons/icon.ico"]}
+}
